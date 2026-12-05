@@ -84,6 +84,47 @@ const PrivacyPolicy = () => {
 
           <section>
             <h2 className="text-xl font-semibold text-gray-900 mb-3">
+              Data Retention
+            </h2>
+            <p>
+              We retain personal information only for as long as reasonably
+              necessary for the purposes described in this policy, including
+              providing our services, maintaining business and transaction
+              records, resolving disputes, and meeting legal or regulatory
+              obligations. The appropriate retention period depends on the
+              type of information and the reason it was collected.
+            </p>
+          </section>
+
+          <section>
+            <h2 className="text-xl font-semibold text-gray-900 mb-3">
+              Account and Personal Data Deletion
+            </h2>
+            <p>
+              We do not currently provide an automatic self-service account
+              deletion feature through the website. To request deletion of
+              your Aroun Stores account or personal information, email us at
+              <a
+                href="mailto:contact@arounstores.com?subject=Account%20or%20Personal%20Data%20Deletion%20Request"
+                className="text-green-600 hover:underline"
+              >
+                {" "}contact@arounstores.com
+              </a>
+              {" "}with the subject “Account or Personal Data Deletion
+              Request”. Please include the phone number or email address
+              associated with your account so that we can verify and process
+              the request.
+            </p>
+            <p className="mt-3">
+              We will review deletion requests and delete or anonymize
+              information where appropriate. Some information may need to be
+              retained when required for legal, security, fraud-prevention,
+              dispute-resolution, or transaction-record purposes.
+            </p>
+          </section>
+
+          <section>
+            <h2 className="text-xl font-semibold text-gray-900 mb-3">
               Changes to This Policy
             </h2>
             <p>
