@@ -79,7 +79,7 @@ const AppContent = () => {
         ========================== */}
 
         <Route
-          path="/privacy-policy"
+          path="/privacy"
           element={<PrivacyPolicy />}
         />
 
