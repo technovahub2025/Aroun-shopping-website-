@@ -14,6 +14,8 @@ import {
   LogOut,
   User,
   Lock,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import Logo from "../assets/newlogo.png";
@@ -39,6 +41,7 @@ const Navbar = () => {
   });
   const [focusedField, setFocusedField] = useState(null);
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [resetEmailSent, setResetEmailSent] = useState(false);
 
   const user = useSelector((state) => state.user.user);
@@ -53,6 +56,7 @@ const Navbar = () => {
     setError("");
     setFormData({ name: "", phone: "", email: "", password: "" });
     setConfirmPassword("");
+    setShowPassword(false);
     setResetEmailSent(false);
   };
 
@@ -210,6 +214,7 @@ const Navbar = () => {
     setError("");
     setFormData({ name: "", phone: "", email: "", password: "" });
     setConfirmPassword("");
+    setShowPassword(false);
     setResetEmailSent(false);
   };
 
@@ -650,19 +655,28 @@ const Navbar = () => {
                       size={18}
                     />
                     <input
-                      type="password"
+                      type={showPassword ? "text" : "password"}
                       name="password"
                       value={formData.password}
                       onChange={handleInputChange}
                       onFocus={() => setFocusedField("register-password")}
                       onBlur={() => setFocusedField(null)}
-                      className={`w-full pl-10 pr-4 py-2 border rounded-lg transition-all duration-300 ${
+                      className={`w-full pl-10 pr-10 py-2 border rounded-lg transition-all duration-300 ${
                         focusedField === "register-password"
                           ? "border-green-500 ring-2 ring-green-200 shadow-md transform scale-[1.02]"
                           : "border-gray-300"
                       } focus:outline-none`}
                       placeholder="Enter your password (min 6 characters)"
                     />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((visible) => !visible)}
+                      onMouseDown={(event) => event.preventDefault()}
+                      aria-label={showPassword ? "Hide password" : "Show password"}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 transition hover:text-green-600 focus:outline-none focus:ring-2 focus:ring-green-200 rounded"
+                    >
+                      {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                    </button>
                   </div>
                 </div>
 
@@ -745,19 +759,28 @@ const Navbar = () => {
                       size={18}
                     />
                     <input
-                      type="password"
+                      type={showPassword ? "text" : "password"}
                       name="password"
                       value={formData.password}
                       onChange={handleInputChange}
                       onFocus={() => setFocusedField("login-password")}
                       onBlur={() => setFocusedField(null)}
-                      className={`w-full pl-10 pr-4 py-2 border rounded-lg transition-all duration-300 ${
+                      className={`w-full pl-10 pr-10 py-2 border rounded-lg transition-all duration-300 ${
                         focusedField === "login-password"
                           ? "border-green-500 ring-2 ring-green-200 shadow-md transform scale-[1.02]"
                           : "border-gray-300"
                       } focus:outline-none`}
                       placeholder="Enter your password"
                     />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((visible) => !visible)}
+                      onMouseDown={(event) => event.preventDefault()}
+                      aria-label={showPassword ? "Hide password" : "Show password"}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 transition hover:text-green-600 focus:outline-none focus:ring-2 focus:ring-green-200 rounded"
+                    >
+                      {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                    </button>
                   </div>
                 </div>
 
