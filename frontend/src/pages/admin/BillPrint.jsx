@@ -55,12 +55,12 @@ const isCancelled = (order) => String(order?.status || "").toLowerCase() === "ca
 
 export const eligiblePaidOrders = (orders) => orders.filter(order => isPaid(order) && !isCancelled(order));
 
-const rowsFor = (orders, selectedItem) => orders.flatMap(order => {
+const rowsFor = (orders = [], selectedItem) => (orders || []).flatMap(order => {
   const items = selectedItem ? [selectedItem] : (order.items || []);
   return items.map(item => ({ order, item, details: itemDetails(item) }));
 });
 
-const billModel = ({ orders, selectedItem, title, kind }) => {
+const billModel = ({ orders = [], selectedItem, title, kind } = {}) => {
   const rows = rowsFor(orders, selectedItem);
   const total = rows.reduce((sum, row) => sum + (row.details.amount || 0), 0);
   const hasAnyTaxSnapshot = rows.some(row => row.details.hasTaxSnapshot);
@@ -97,8 +97,24 @@ const escapeHtml = (value) => String(value ?? "")
   .replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
   .replaceAll('"', "&quot;").replaceAll("'", "&#039;");
 
-export const renderBillHtml = (model) => {
-  const rows = model.rows.map(({ order, details }) => `
+export const renderBillHtml = (model = {}) => {
+  const printable = {
+    title: "Aroun Stores Bill",
+    business: "Aroun Stores",
+    customer: "Not available",
+    phone: "Not available",
+    kind: "order",
+    total: 0,
+    rows: [],
+    hasAnyTaxSnapshot: false,
+    taxableKnown: false,
+    cgstKnown: false,
+    sgstKnown: false,
+    gstKnown: false,
+    ...model,
+  };
+  printable.rows = Array.isArray(model.rows) ? model.rows : [];
+  const rows = printable.rows.map(({ order, details }) => `
     <tr>
       <td>${escapeHtml(details.name)}<small>Order #${escapeHtml(order?._id)}<br>${escapeHtml(orderDate(order))}<br>Payment: ${escapeHtml(paymentLabel(order))}</small></td>
       <td>${escapeHtml(details.hsn || "Not available")}</td>
@@ -109,14 +125,14 @@ export const renderBillHtml = (model) => {
       <td>${escapeHtml(details.quantity)}</td>
       <td>${escapeHtml(money(details.amount))}</td>
     </tr>`).join("");
-  const tax = model.hasAnyTaxSnapshot ? `
-    <div class="tax-grid"><span>Taxable value</span><b>${model.taxableKnown ? escapeHtml(money(model.taxable)) : "Not available"}</b>
-    <span>CGST</span><b>${model.cgstKnown ? escapeHtml(money(model.cgst)) : "Not available"}</b>
-    <span>SGST</span><b>${model.sgstKnown ? escapeHtml(money(model.sgst)) : "Not available"}</b>
-    <span>Total GST</span><b>${model.gstKnown ? escapeHtml(money(model.gst)) : "Not available"}</b></div>` :
+  const tax = printable.hasAnyTaxSnapshot ? `
+    <div class="tax-grid"><span>Taxable value</span><b>${printable.taxableKnown ? escapeHtml(money(printable.taxable)) : "Not available"}</b>
+    <span>CGST</span><b>${printable.cgstKnown ? escapeHtml(money(printable.cgst)) : "Not available"}</b>
+    <span>SGST</span><b>${printable.sgstKnown ? escapeHtml(money(printable.sgst)) : "Not available"}</b>
+    <span>Total GST</span><b>${printable.gstKnown ? escapeHtml(money(printable.gst)) : "Not available"}</b></div>` :
     `<p class="notice">GST/HSN billing snapshot is not available for these historical items. No tax values have been invented.</p>`;
 
-  return `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(model.title)}</title>
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(printable.title)}</title>
     <style>
       @page { size: A4; margin: 12mm; }
       * { box-sizing: border-box; } body { font-family: Arial, sans-serif; color: #111; margin: 0; font-size: 12px; }
@@ -131,24 +147,48 @@ export const renderBillHtml = (model) => {
       footer { margin-top: 28px; border-top: 1px solid #444; padding-top: 8px; text-align: center; }
       .copy { font-weight: bold; text-transform: uppercase; } @media print { .no-print { display: none; } }
     </style></head><body><main class="bill">
-      <header><h1>${escapeHtml(model.business)}</h1><div class="copy">${escapeHtml(model.title)}</div><div>Business details not configured in the order system</div></header>
-      <section class="meta"><div><b>Customer:</b> ${escapeHtml(model.customer)}</div><div><b>Mobile:</b> ${escapeHtml(model.phone)}</div>
-      <div><b>Original order reference:</b> ${escapeHtml(model.rows[0]?.order?._id || "Not available")}</div>
-      <div><b>Payment:</b> ${escapeHtml(model.kind === "customer" ? "See each original order reference below" : (model.rows[0] ? paymentLabel(model.rows[0].order) : "Not available"))}</div></section>
+      <header><h1>${escapeHtml(printable.business)}</h1><div class="copy">${escapeHtml(printable.title)}</div><div>Business details not configured in the order system</div></header>
+      <section class="meta"><div><b>Customer:</b> ${escapeHtml(printable.customer)}</div><div><b>Mobile:</b> ${escapeHtml(printable.phone)}</div>
+      <div><b>Original order reference:</b> ${escapeHtml(printable.rows[0]?.order?._id || "Not available")}</div>
+      <div><b>Payment:</b> ${escapeHtml(printable.kind === "customer" ? "See each original order reference below" : (printable.rows[0] ? paymentLabel(printable.rows[0].order) : "Not available"))}</div></section>
       <table><thead><tr><th>Product</th><th>HSN</th><th>MRP</th><th>Discount</th><th>Rate</th><th>GST %</th><th>Qty</th><th>Amount</th></tr></thead><tbody>${rows || '<tr><td colspan="8">No eligible items</td></tr>'}</tbody></table>
-      ${tax}<div class="totals"><span>Total amount</span><b>${escapeHtml(money(model.total))}</b></div>
+      ${tax}<div class="totals"><span>Total amount</span><b>${escapeHtml(money(printable.total))}</b></div>
       <footer>Payment status and invoice references remain those of the original order. This printout does not create a new bill number or payment.<br>Contact and QR details are not configured in the current system.</footer>
     </main></body></html>`;
 };
 
 export const openBillPrint = (model) => {
-  const popup = window.open("", "_blank", "noopener,noreferrer");
-  if (!popup) return false;
-  popup.document.open();
-  popup.document.write(renderBillHtml(model));
-  popup.document.close();
-  popup.focus();
-  popup.addEventListener("load", () => popup.print(), { once: true });
+  const popup = window.open("", "_blank", "popup,width=900,height=800");
+  if (!popup) {
+    window.alert("The bill preview was blocked. Please allow pop-ups for this site and try again.");
+    return false;
+  }
+
+  try {
+    popup.document.open();
+    popup.document.write(renderBillHtml(model));
+    popup.document.close();
+  } catch (error) {
+    console.error("Unable to render bill preview", error);
+    popup.close();
+    return false;
+  }
+
+  let printed = false;
+  const printWhenReady = async () => {
+    if (printed || popup.closed) return;
+    printed = true;
+    if (popup.document.fonts?.ready) await popup.document.fonts.ready;
+    window.setTimeout(() => {
+      if (!popup.closed) {
+        popup.focus();
+        popup.print();
+      }
+    }, 100);
+  };
+
+  popup.addEventListener("load", printWhenReady, { once: true });
+  window.setTimeout(printWhenReady, 250);
   return true;
 };
 
