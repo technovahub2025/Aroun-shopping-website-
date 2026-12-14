@@ -1,7 +1,8 @@
 import { resolveImageUrl } from "../utils/imageUrl.js";
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import orderApi from '../../api/orderApi';
 import { useSelector } from 'react-redux';
+import { Navigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import { orderStatus, orderStatuses } from '../utils/orderStatus';
 
@@ -22,7 +23,7 @@ const Orders = () => {
       maximumFractionDigits: 0,
     }).format(value || 0);
 
-  const fetchOrders = async () => {
+  const fetchOrders = useCallback(async () => {
     try {
       setLoading(true);
       const resp = user?.role === 'admin' ? await orderApi.listAll({ forceRefresh: true }) : await orderApi.myOrders({ forceRefresh: true });
@@ -33,11 +34,11 @@ const Orders = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [user]);
 
   useEffect(() => {
     fetchOrders();
-  }, [user]);
+  }, [fetchOrders]);
 
   useEffect(() => {
     setCurrentPage(1);
@@ -73,6 +74,11 @@ const Orders = () => {
     (currentPage - 1) * itemsPerPage,
     currentPage * itemsPerPage
   );
+
+  // Admins use the customer-wise Orders Management screen. Keep this route
+  // available for normal customers while preventing an admin from seeing the
+  // customer-facing order cards after navigating directly to /orders.
+  if (user?.role === 'admin') return <Navigate to="/admin/orders" replace />;
 
   if (loading) return (
     <div className="max-w-7xl mx-auto px-4 py-8">

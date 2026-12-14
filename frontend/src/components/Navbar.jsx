@@ -40,7 +40,6 @@ const Navbar = () => {
     password: "",
   });
   const [focusedField, setFocusedField] = useState(null);
-  const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [resetEmailSent, setResetEmailSent] = useState(false);
 
@@ -55,7 +54,6 @@ const Navbar = () => {
     setAuthMode("register");
     setError("");
     setFormData({ name: "", phone: "", email: "", password: "" });
-    setConfirmPassword("");
     setShowPassword(false);
     setResetEmailSent(false);
   };
@@ -140,7 +138,7 @@ const Navbar = () => {
     }
 
     try {
-      const { data } = await API.post("/auth/register", {
+      await API.post("/auth/register", {
         name: formData.name,
         email: formData.email.trim(),
         phone: toIndianE164(formData.phone),
@@ -213,7 +211,6 @@ const Navbar = () => {
     setAuthMode(mode);
     setError("");
     setFormData({ name: "", phone: "", email: "", password: "" });
-    setConfirmPassword("");
     setShowPassword(false);
     setResetEmailSent(false);
   };
@@ -412,7 +409,7 @@ const Navbar = () => {
             <button
               onClick={() => {
                 if (user) {
-                  navigate("/orders");
+                  navigate(user.role === "admin" ? "/admin/orders" : "/orders");
                   toggleMenu();
                 } else {
                   setShowLoginModal(true);
@@ -473,7 +470,7 @@ const Navbar = () => {
           {/* ✅ Desktop My Orders logic */}
           <button
             onClick={() => {
-              if (user) navigate("/orders");
+              if (user) navigate(user.role === "admin" ? "/admin/orders" : "/orders");
               else setShowLoginModal(true);
             }}
             className="flex items-center gap-1 bg-white text-gray-700 px-4 py-1.5 rounded-md shadow-sm hover:bg-green-50 hover:text-green-700 transition font-medium text-sm"
