@@ -103,6 +103,8 @@ const escapeHtml = (value) => String(value ?? "")
   .replaceAll('"', "&quot;").replaceAll("'", "&#039;");
 const display = (value) => escapeHtml(text(value));
 const displayMoney = (value) => escapeHtml(money(value));
+const dash = (value) => value === null || value === undefined || value === "" ? "&mdash;" : escapeHtml(value);
+const dashMoney = (value) => value === null || value === undefined ? "&mdash;" : displayMoney(value);
 
 export const renderBillHtml = (model = {}) => {
   const bill = {
@@ -113,38 +115,40 @@ export const renderBillHtml = (model = {}) => {
   };
   const rows = bill.rows.map(({ order, details }) => `
     <tr>
-      <td class="product-cell"><b>${display(details.name)}</b><small>HSN: ${display(details.hsn)} | GST: ${details.gstRate === null ? "Not available" : `${display(details.gstRate)}%`}</small><small>Order: ${display(order?._id)}</small></td>
-      <td>${details.mrp === null ? "Not available" : displayMoney(details.mrp)}</td>
-      <td>${details.discount === null ? "Not available" : display(details.discount)}</td>
-      <td>${displayMoney(details.rate)}</td>
-      <td>${display(details.quantity)}</td>
-      <td>${displayMoney(details.amount)}</td>
+      <td class="product-cell"><b>${display(details.name)}</b><small>HSN: ${dash(details.hsn)} | GST: ${details.gstRate === null ? "&mdash;" : `${display(details.gstRate)}%`}</small><small>Order: ${display(order?._id)}</small></td>
+      <td>${dashMoney(details.mrp)}</td>
+      <td>${dash(details.discount)}</td>
+      <td>${dashMoney(details.rate)}</td>
+      <td>${dash(details.quantity)}</td>
+      <td>${dashMoney(details.amount)}</td>
     </tr>`).join("");
-  const taxRows = bill.hasAnyTaxSnapshot ? `
-    <div class="tax-row"><span>GST %</span><span>${display(bill.rows.map(row => row.details.gstRate).filter(value => value !== null).join(", ") || "Not available")}</span></div>
-    <div class="tax-row"><span>Taxable Value</span><span>${bill.taxableKnown ? displayMoney(bill.taxable) : "Not available"}</span></div>
-    <div class="tax-row"><span>SGST</span><span>${bill.sgstKnown ? displayMoney(bill.sgst) : "Not available"}</span></div>
-    <div class="tax-row"><span>CGST</span><span>${bill.cgstKnown ? displayMoney(bill.cgst) : "Not available"}</span></div>
-    <div class="tax-row total-tax"><b>Total Amount</b><b>${bill.gstKnown ? displayMoney(bill.gst) : "Not available"}</b></div>` :
-    `<div class="missing">GST, taxable value, SGST and CGST are not available in the saved billing snapshot. No tax values were reconstructed.</div>`;
-  const qr = bill.qrUrl ? `<img class="qr" src="${escapeHtml(bill.qrUrl)}" alt="Scan to pay QR code">` : `<div class="qr missing-qr">SCAN TO PAY QR<br><small>QR asset/configuration not available</small></div>`;
+  const gstRates = bill.rows.map(row => row.details.gstRate).filter(value => value !== null && value !== undefined);
+  const taxRows = `
+    <div class="tax-row"><span>GST %</span><span>${gstRates.length ? escapeHtml(gstRates.join(", ")) : "&mdash;"}</span></div>
+    <div class="tax-row"><span>Taxable Value</span><span>${bill.taxableKnown ? displayMoney(bill.taxable) : "&mdash;"}</span></div>
+    <div class="tax-row"><span>SGST</span><span>${bill.sgstKnown ? displayMoney(bill.sgst) : "&mdash;"}</span></div>
+    <div class="tax-row"><span>CGST</span><span>${bill.cgstKnown ? displayMoney(bill.cgst) : "&mdash;"}</span></div>
+    <div class="tax-row total-tax"><b>Total Amount</b><b>${bill.gstKnown ? displayMoney(bill.gst) : "&mdash;"}</b></div>
+    ${bill.hasAnyTaxSnapshot ? "" : '<small class="tax-note">Saved GST snapshot unavailable; no tax was reconstructed.</small>'}`;
+  const qr = bill.qrUrl ? `<div class="qr-wrap"><div class="qr-label">SCAN TO PAY</div><img class="qr" src="${escapeHtml(bill.qrUrl)}" alt="Scan to pay QR code"></div>` : "";
   const title = bill.kind === "product" ? "CashBill / PRODUCT COPY" : "CashBill / COPY BILL";
 
   return `<!doctype html><html><head><meta charset="utf-8"><title>${display(title)}</title><style>
     @page { size: 80mm auto; margin: 0; }
     * { box-sizing: border-box; } body { margin: 0; background: #fff; color: #111; font-family: Arial, Helvetica, sans-serif; font-size: 10px; }
-    .receipt { width: 72mm; max-width: 100%; margin: 0 auto; padding: 3mm 2mm 4mm; }
-    .center { text-align: center; } .logo { display: block; width: 43mm; max-height: 17mm; object-fit: contain; margin: 0 auto 1mm; }
-    .store { font-size: 16px; font-weight: 800; letter-spacing: .5px; } .address { line-height: 1.35; }
-    .rule { border-top: 1px dashed #111; margin: 2.5mm 0; } .title { font-size: 13px; font-weight: 800; letter-spacing: .4px; }
-    .meta { display: grid; grid-template-columns: 1fr 1fr; gap: 1px 5px; line-height: 1.4; } .meta b { font-weight: 700; }
-    table { width: 100%; border-collapse: collapse; margin-top: 1mm; table-layout: fixed; } th, td { padding: 1.2mm .5mm; border-bottom: 1px dotted #555; vertical-align: top; text-align: right; word-wrap: break-word; }
-    th { border-top: 1px solid #111; border-bottom: 1px solid #111; font-size: 8px; } th:first-child, td:first-child { width: 35%; text-align: left; } th:nth-child(2) { width: 14%; } th:nth-child(3) { width: 12%; } th:nth-child(4) { width: 15%; } th:nth-child(5) { width: 9%; } th:nth-child(6) { width: 15%; }
-    .product-cell { text-align: left; } small { display: block; font-size: 8px; line-height: 1.25; font-weight: 400; }
-    .summary, .tax, .payment { margin-top: 2mm; border-top: 1px solid #111; padding-top: 1.5mm; } .summary-row, .tax-row, .payment-row { display: flex; justify-content: space-between; gap: 4mm; line-height: 1.5; }
-    .grand { font-size: 12px; font-weight: 800; border-top: 1px solid #111; margin-top: 1mm; padding-top: 1mm; } .total-tax { border-top: 1px solid #111; margin-top: 1mm; padding-top: 1mm; }
-    .missing { margin-top: 1.5mm; border: 1px dashed #777; padding: 1.5mm; font-size: 8px; line-height: 1.3; } .qr { width: 25mm; height: 25mm; object-fit: contain; display: block; margin: 2mm auto 1mm; } .missing-qr { border: 1px dashed #777; display: flex; align-items: center; justify-content: center; text-align: center; font-size: 8px; }
-    .footer { text-align: center; line-height: 1.45; margin-top: 2mm; } .no-print { display: none; }
+    .receipt { width: 72mm; max-width: 100%; margin: 0 auto; padding: 2.5mm 1.8mm 3.5mm; }
+    .center { text-align: center; } .logo { display: block; width: 39mm; max-height: 14mm; object-fit: contain; margin: 0 auto .5mm; }
+    .store { font-size: 14px; font-weight: 800; letter-spacing: .35px; } .address { line-height: 1.25; font-size: 8.5px; }
+    .rule { border-top: 1px dashed #111; margin: 2mm 0; } .title { font-size: 12px; font-weight: 800; letter-spacing: .3px; }
+    .meta { display: grid; grid-template-columns: 1fr 1fr; gap: 1px 4px; line-height: 1.28; font-size: 8.5px; } .meta b { font-weight: 700; }
+    table { width: 100%; border-collapse: collapse; margin-top: 1mm; table-layout: fixed; } th, td { padding: 1mm .35mm; border-bottom: 1px dotted #555; vertical-align: top; text-align: right; overflow-wrap: anywhere; }
+    th { border-top: 1px solid #111; border-bottom: 1px solid #111; font-size: 7.5px; white-space: nowrap; } th:first-child, td:first-child { width: 40%; text-align: left; } th:nth-child(2) { width: 12%; } th:nth-child(3) { width: 10%; } th:nth-child(4) { width: 15%; } th:nth-child(5) { width: 8%; } th:nth-child(6) { width: 15%; }
+    .product-cell { text-align: left; overflow-wrap: anywhere; } .product-cell b { font-size: 8.5px; } small { display: block; font-size: 7px; line-height: 1.15; font-weight: 400; overflow-wrap: anywhere; }
+    .summary, .tax, .payment { margin-top: 1.8mm; border-top: 1px solid #111; padding-top: 1.2mm; } .summary-row, .tax-row, .payment-row { display: flex; justify-content: space-between; gap: 3mm; line-height: 1.35; font-size: 8.5px; }
+    .grand { font-size: 11px; font-weight: 800; border-top: 1px solid #111; margin-top: 1mm; padding-top: 1mm; } .total-tax { border-top: 1px solid #111; margin-top: 1mm; padding-top: 1mm; }
+    .tax-note { margin-top: 1mm; font-size: 7px; color: #333; } .qr-wrap { margin: 1.5mm auto 0; text-align: center; } .qr-label { font-size: 8px; font-weight: 700; } .qr { width: 22mm; height: 22mm; object-fit: contain; display: block; margin: .8mm auto 0; }
+    .footer { text-align: center; line-height: 1.3; margin-top: 1.8mm; font-size: 8.5px; } .no-print { display: none; }
+    tr, .summary, .tax, .payment, .footer { break-inside: avoid; page-break-inside: avoid; }
     @media screen { body { background: #f3f4f6; } .receipt { background: #fff; min-height: 100vh; box-shadow: 0 0 10px #0002; } }
     @media print { body { width: 80mm; } .receipt { box-shadow: none; } }
   </style></head><body><main class="receipt">
@@ -153,8 +157,8 @@ export const renderBillHtml = (model = {}) => {
     <table><thead><tr><th>Product</th><th>MRP</th><th>Disc.</th><th>Rate</th><th>Qty</th><th>Amount</th></tr></thead><tbody>${rows || '<tr><td colspan="6">No product data available</td></tr>'}</tbody></table>
     <section class="summary"><div class="summary-row"><span>Items</span><span>${display(bill.rows.length)}</span></div><div class="summary-row"><span>Total Quantity</span><span>${display(bill.items)}</span></div><div class="summary-row grand"><span>Total</span><span>${displayMoney(bill.total)}</span></div><div class="summary-row"><b>Net Amount</b><b>${displayMoney(bill.total)}</b></div></section>
     <section class="tax"><div class="center"><b>GST BREAKDOWN</b></div>${taxRows}</section>
-    <div class="summary-row"><span>Today's Savings</span><span>${bill.savingsKnown ? displayMoney(bill.savings) : "Not available"}</span></div>
-    <section class="payment"><div><b>Payment Details</b></div><div class="payment-row"><span>Method / Status</span><span>${display(bill.payment)}</span></div><div class="payment-row"><span>Amount Received</span><span>${bill.amountReceived === null ? "Not available" : displayMoney(bill.amountReceived)}</span></div><div class="payment-row"><span>Balance Amount</span><span>${bill.balance === null ? "Not available" : displayMoney(bill.balance)}</span></div></section>
+    <div class="summary-row"><span>Today's Savings</span><span>${bill.savingsKnown ? displayMoney(bill.savings) : "&mdash;"}</span></div>
+    <section class="payment"><div><b>Payment Details</b></div><div class="payment-row"><span>Method / Status</span><span class="wrap">${display(bill.payment)}</span></div><div class="payment-row"><span>Amount Received</span><span>${bill.amountReceived === null ? "&mdash;" : displayMoney(bill.amountReceived)}</span></div><div class="payment-row"><span>Balance Amount</span><span>${bill.balance === null ? "&mdash;" : displayMoney(bill.balance)}</span></div></section>
     <section class="center footer"><div>For Orders: ${display(bill.business.ordersContact)}</div><div>Free Door Delivery</div>${qr}<div>Thank You</div><div>Visit Again</div></section>
   </main></body></html>`;
 };
