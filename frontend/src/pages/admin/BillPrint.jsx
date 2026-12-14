@@ -1,13 +1,22 @@
-/* The file intentionally exports the shared bill data/print helpers as well as the small button. */
+/* Shared bill model and print renderer for Admin Orders. */
 /* eslint-disable react-refresh/only-export-components */
 import React from "react";
+import logoUrl from "../../assets/newlogo.png";
+
+const BUSINESS = {
+  name: "Aroun Stores",
+  address: "48, Main Road, Pudupet, Puducherry-605008",
+  gstin: "34ACLFA4769R1ZJ",
+  fssai: "13524001000202",
+  contact: "9894569813",
+  ordersContact: "8438432000",
+};
 
 const money = (value) => Number.isFinite(Number(value))
-  ? new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" }).format(Number(value))
+  ? new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", minimumFractionDigits: 2 }).format(Number(value))
   : "Not available";
-
 const number = (value) => Number.isFinite(Number(value)) ? Number(value) : null;
-
+const text = (value) => value === undefined || value === null || value === "" ? "Not available" : String(value);
 const snapshotFor = (item) => item?.billingSnapshot || item?.billing || item?.invoiceSnapshot || null;
 
 const itemDetails = (item) => {
@@ -15,155 +24,147 @@ const itemDetails = (item) => {
   const quantity = number(item?.quantity) || 0;
   const rate = number(snapshot?.sellingRate ?? snapshot?.rate ?? item?.price);
   const amount = rate === null ? null : rate * quantity;
+  const mrp = number(snapshot?.mrp);
+  const discount = number(snapshot?.discount ?? snapshot?.discountAmount ?? snapshot?.discountPercent);
   const taxableValue = number(snapshot?.taxableValue);
   const cgst = number(snapshot?.cgst);
   const sgst = number(snapshot?.sgst);
   const gstAmount = number(snapshot?.gstAmount ?? snapshot?.taxAmount);
-  const hasTaxSnapshot = Boolean(snapshot && (
-    snapshot.gstRate !== undefined || snapshot.gstPercentage !== undefined ||
-    snapshot.cgst !== undefined || snapshot.sgst !== undefined || snapshot.taxableValue !== undefined
-  ));
-
+  const gstRate = number(snapshot?.gstRate ?? snapshot?.gstPercentage);
+  const savings = number(snapshot?.savings ?? snapshot?.savingAmount);
   return {
     name: item?.name || "Unnamed product",
     hsn: snapshot?.hsn || snapshot?.hsnCode || null,
-    mrp: number(snapshot?.mrp),
-    discount: number(snapshot?.discount ?? snapshot?.discountAmount ?? snapshot?.discountPercent),
-    rate,
-    quantity,
-    amount,
-    gstRate: number(snapshot?.gstRate ?? snapshot?.gstPercentage),
-    taxableValue,
-    cgst,
-    sgst,
-    gstAmount,
-    hasTaxSnapshot,
+    mrp, discount, rate, quantity, amount, gstRate, taxableValue, cgst, sgst, gstAmount, savings,
+    hasTaxSnapshot: Boolean(snapshot && (snapshot.gstRate !== undefined || snapshot.gstPercentage !== undefined || snapshot.cgst !== undefined || snapshot.sgst !== undefined || snapshot.taxableValue !== undefined)),
   };
 };
 
-const customerName = (order) => [order?.shipping?.firstName, order?.shipping?.lastName]
+export const customerName = (order) => [order?.shipping?.firstName, order?.shipping?.lastName]
   .filter(Boolean).join(" ") || [order?.user?.firstName, order?.user?.lastName].filter(Boolean).join(" ") || "Not provided";
+export const customerPhone = (order) => order?.shipping?.phone || order?.user?.phone || "Not available";
+export const orderDate = (order) => order?.createdAt ? new Date(order.createdAt).toLocaleString("en-IN") : "Not available";
+export const isPaid = (order) => order?.payment?.status === "paid";
+export const isCancelled = (order) => String(order?.status || "").toLowerCase() === "cancelled";
+export const eligiblePaidOrders = (orders = []) => orders.filter(order => isPaid(order) && !isCancelled(order));
 
-const customerPhone = (order) => order?.shipping?.phone || order?.user?.phone || "Not provided";
-
-const orderDate = (order) => order?.createdAt ? new Date(order.createdAt).toLocaleString("en-IN") : "Not available";
-
-const paymentLabel = (order) => `${order?.payment?.method || "Not available"} / ${order?.payment?.status || "pending"}`;
-
-const isPaid = (order) => order?.payment?.status === "paid";
-const isCancelled = (order) => String(order?.status || "").toLowerCase() === "cancelled";
-
-export const eligiblePaidOrders = (orders) => orders.filter(order => isPaid(order) && !isCancelled(order));
-
+const paymentLabel = (order) => [order?.payment?.method, order?.payment?.status, order?.payment?.transactionId]
+  .filter(Boolean).join(" / ") || "Not available";
 const rowsFor = (orders = [], selectedItem) => (orders || []).flatMap(order => {
   const items = selectedItem ? [selectedItem] : (order.items || []);
-  return items.map(item => ({ order, item, details: itemDetails(item) }));
+  return items.map(item => ({ order, details: itemDetails(item) }));
 });
 
-const billModel = ({ orders = [], selectedItem, title, kind } = {}) => {
+export const billModel = ({ orders = [], selectedItem, title, kind } = {}) => {
   const rows = rowsFor(orders, selectedItem);
-  const total = rows.reduce((sum, row) => sum + (row.details.amount || 0), 0);
+  const lineTotal = rows.reduce((sum, row) => sum + (row.details.amount || 0), 0);
+  const storedOrderTotal = !selectedItem && orders.length === 1 ? number(orders[0]?.totalPrice) : null;
+  const consolidatedTotal = !selectedItem && orders.length > 1
+    ? orders.reduce((sum, order) => sum + (number(order.totalPrice) || 0), 0)
+    : null;
+  const firstOrder = orders[0] || {};
+  const total = storedOrderTotal ?? consolidatedTotal ?? lineTotal;
   const hasAnyTaxSnapshot = rows.some(row => row.details.hasTaxSnapshot);
-  const taxable = rows.reduce((sum, row) => sum + (row.details.taxableValue || 0), 0);
-  const cgst = rows.reduce((sum, row) => sum + (row.details.cgst || 0), 0);
-  const sgst = rows.reduce((sum, row) => sum + (row.details.sgst || 0), 0);
-  const gst = rows.reduce((sum, row) => sum + (row.details.gstAmount || 0), 0);
-  const taxableKnown = rows.length > 0 && rows.every(row => row.details.taxableValue !== null);
-  const cgstKnown = rows.length > 0 && rows.every(row => row.details.cgst !== null);
-  const sgstKnown = rows.length > 0 && rows.every(row => row.details.sgst !== null);
-  const gstKnown = rows.length > 0 && rows.every(row => row.details.gstAmount !== null);
-  const firstOrder = orders[0];
   return {
-    title,
-    kind,
+    title: title || "CashBill / COPY BILL",
+    kind: kind || "order",
     rows,
     total,
+    items: rows.reduce((sum, row) => sum + row.details.quantity, 0),
+    taxable: rows.reduce((sum, row) => sum + (row.details.taxableValue || 0), 0),
+    cgst: rows.reduce((sum, row) => sum + (row.details.cgst || 0), 0),
+    sgst: rows.reduce((sum, row) => sum + (row.details.sgst || 0), 0),
+    gst: rows.reduce((sum, row) => sum + (row.details.gstAmount || 0), 0),
+    savings: rows.reduce((sum, row) => sum + (row.details.savings || 0), 0),
+    taxableKnown: rows.length > 0 && rows.every(row => row.details.taxableValue !== null),
+    cgstKnown: rows.length > 0 && rows.every(row => row.details.cgst !== null),
+    sgstKnown: rows.length > 0 && rows.every(row => row.details.sgst !== null),
+    gstKnown: rows.length > 0 && rows.every(row => row.details.gstAmount !== null),
+    savingsKnown: rows.length > 0 && rows.every(row => row.details.savings !== null),
     hasAnyTaxSnapshot,
-    taxable,
-    cgst,
-    sgst,
-    gst,
-    taxableKnown,
-    cgstKnown,
-    sgstKnown,
-    gstKnown,
     customer: customerName(firstOrder),
     phone: customerPhone(firstOrder),
-    business: "Aroun Stores",
+    customerCode: firstOrder.customerCode || firstOrder.shipping?.customerCode || firstOrder.user?.customerCode || null,
+    points: firstOrder.customerPoints ?? firstOrder.points ?? firstOrder.user?.points ?? null,
+    billReference: firstOrder.billNumber || firstOrder.invoiceNumber || firstOrder._id || null,
+    date: firstOrder.createdAt ? new Date(firstOrder.createdAt).toLocaleDateString("en-IN") : null,
+    time: firstOrder.createdAt ? new Date(firstOrder.createdAt).toLocaleTimeString("en-IN") : null,
+    counter: firstOrder.counter || firstOrder.counterName || null,
+    payment: paymentLabel(firstOrder),
+    amountReceived: number(firstOrder.payment?.amountReceived ?? firstOrder.amountReceived),
+    balance: number(firstOrder.payment?.balance ?? firstOrder.balanceAmount),
+    qrUrl: firstOrder.payment?.qrUrl || firstOrder.payment?.qrCode || null,
+    business: BUSINESS,
   };
 };
 
 const escapeHtml = (value) => String(value ?? "")
   .replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
   .replaceAll('"', "&quot;").replaceAll("'", "&#039;");
+const display = (value) => escapeHtml(text(value));
+const displayMoney = (value) => escapeHtml(money(value));
 
 export const renderBillHtml = (model = {}) => {
-  const printable = {
-    title: "Aroun Stores Bill",
-    business: "Aroun Stores",
-    customer: "Not available",
-    phone: "Not available",
-    kind: "order",
-    total: 0,
-    rows: [],
-    hasAnyTaxSnapshot: false,
-    taxableKnown: false,
-    cgstKnown: false,
-    sgstKnown: false,
-    gstKnown: false,
+  const bill = {
+    ...billModel(),
     ...model,
+    business: { ...BUSINESS, ...(model.business || {}) },
+    rows: Array.isArray(model.rows) ? model.rows : [],
   };
-  printable.rows = Array.isArray(model.rows) ? model.rows : [];
-  const rows = printable.rows.map(({ order, details }) => `
+  const rows = bill.rows.map(({ order, details }) => `
     <tr>
-      <td>${escapeHtml(details.name)}<small>Order #${escapeHtml(order?._id)}<br>${escapeHtml(orderDate(order))}<br>Payment: ${escapeHtml(paymentLabel(order))}</small></td>
-      <td>${escapeHtml(details.hsn || "Not available")}</td>
-      <td>${details.mrp === null ? "Not available" : escapeHtml(money(details.mrp))}</td>
-      <td>${details.discount === null ? "Not available" : escapeHtml(details.discount)}</td>
-      <td>${escapeHtml(money(details.rate))}</td>
-      <td>${details.gstRate === null ? "Not available" : escapeHtml(`${details.gstRate}%`)}</td>
-      <td>${escapeHtml(details.quantity)}</td>
-      <td>${escapeHtml(money(details.amount))}</td>
+      <td class="product-cell"><b>${display(details.name)}</b><small>HSN: ${display(details.hsn)} | GST: ${details.gstRate === null ? "Not available" : `${display(details.gstRate)}%`}</small><small>Order: ${display(order?._id)}</small></td>
+      <td>${details.mrp === null ? "Not available" : displayMoney(details.mrp)}</td>
+      <td>${details.discount === null ? "Not available" : display(details.discount)}</td>
+      <td>${displayMoney(details.rate)}</td>
+      <td>${display(details.quantity)}</td>
+      <td>${displayMoney(details.amount)}</td>
     </tr>`).join("");
-  const tax = printable.hasAnyTaxSnapshot ? `
-    <div class="tax-grid"><span>Taxable value</span><b>${printable.taxableKnown ? escapeHtml(money(printable.taxable)) : "Not available"}</b>
-    <span>CGST</span><b>${printable.cgstKnown ? escapeHtml(money(printable.cgst)) : "Not available"}</b>
-    <span>SGST</span><b>${printable.sgstKnown ? escapeHtml(money(printable.sgst)) : "Not available"}</b>
-    <span>Total GST</span><b>${printable.gstKnown ? escapeHtml(money(printable.gst)) : "Not available"}</b></div>` :
-    `<p class="notice">GST/HSN billing snapshot is not available for these historical items. No tax values have been invented.</p>`;
+  const taxRows = bill.hasAnyTaxSnapshot ? `
+    <div class="tax-row"><span>GST %</span><span>${display(bill.rows.map(row => row.details.gstRate).filter(value => value !== null).join(", ") || "Not available")}</span></div>
+    <div class="tax-row"><span>Taxable Value</span><span>${bill.taxableKnown ? displayMoney(bill.taxable) : "Not available"}</span></div>
+    <div class="tax-row"><span>SGST</span><span>${bill.sgstKnown ? displayMoney(bill.sgst) : "Not available"}</span></div>
+    <div class="tax-row"><span>CGST</span><span>${bill.cgstKnown ? displayMoney(bill.cgst) : "Not available"}</span></div>
+    <div class="tax-row total-tax"><b>Total Amount</b><b>${bill.gstKnown ? displayMoney(bill.gst) : "Not available"}</b></div>` :
+    `<div class="missing">GST, taxable value, SGST and CGST are not available in the saved billing snapshot. No tax values were reconstructed.</div>`;
+  const qr = bill.qrUrl ? `<img class="qr" src="${escapeHtml(bill.qrUrl)}" alt="Scan to pay QR code">` : `<div class="qr missing-qr">SCAN TO PAY QR<br><small>QR asset/configuration not available</small></div>`;
+  const title = bill.kind === "product" ? "CashBill / PRODUCT COPY" : "CashBill / COPY BILL";
 
-  return `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(printable.title)}</title>
-    <style>
-      @page { size: A4; margin: 12mm; }
-      * { box-sizing: border-box; } body { font-family: Arial, sans-serif; color: #111; margin: 0; font-size: 12px; }
-      .bill { max-width: 780px; margin: auto; } header { text-align: center; border-bottom: 2px solid #111; padding-bottom: 10px; }
-      h1 { margin: 0 0 4px; font-size: 24px; } h2 { margin: 12px 0 4px; font-size: 15px; }
-      .meta { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 20px; margin: 12px 0; }
-      table { width: 100%; border-collapse: collapse; margin-top: 10px; } th, td { border: 1px solid #444; padding: 6px; text-align: left; vertical-align: top; }
-      th { background: #f1f1f1; } td:nth-child(n+3), th:nth-child(n+3) { text-align: right; } small { display: block; color: #555; margin-top: 3px; }
-      .totals { margin: 12px 0 0 auto; width: 280px; display: grid; grid-template-columns: 1fr auto; gap: 5px; }
-      .tax-grid { margin-top: 12px; border-top: 1px solid #444; padding-top: 8px; display: grid; grid-template-columns: 1fr auto; gap: 5px; width: 300px; margin-left: auto; }
-      .notice { border: 1px solid #b45309; background: #fff7ed; padding: 8px; margin-top: 12px; }
-      footer { margin-top: 28px; border-top: 1px solid #444; padding-top: 8px; text-align: center; }
-      .copy { font-weight: bold; text-transform: uppercase; } @media print { .no-print { display: none; } }
-    </style></head><body><main class="bill">
-      <header><h1>${escapeHtml(printable.business)}</h1><div class="copy">${escapeHtml(printable.title)}</div><div>Business details not configured in the order system</div></header>
-      <section class="meta"><div><b>Customer:</b> ${escapeHtml(printable.customer)}</div><div><b>Mobile:</b> ${escapeHtml(printable.phone)}</div>
-      <div><b>Original order reference:</b> ${escapeHtml(printable.rows[0]?.order?._id || "Not available")}</div>
-      <div><b>Payment:</b> ${escapeHtml(printable.kind === "customer" ? "See each original order reference below" : (printable.rows[0] ? paymentLabel(printable.rows[0].order) : "Not available"))}</div></section>
-      <table><thead><tr><th>Product</th><th>HSN</th><th>MRP</th><th>Discount</th><th>Rate</th><th>GST %</th><th>Qty</th><th>Amount</th></tr></thead><tbody>${rows || '<tr><td colspan="8">No eligible items</td></tr>'}</tbody></table>
-      ${tax}<div class="totals"><span>Total amount</span><b>${escapeHtml(money(printable.total))}</b></div>
-      <footer>Payment status and invoice references remain those of the original order. This printout does not create a new bill number or payment.<br>Contact and QR details are not configured in the current system.</footer>
-    </main></body></html>`;
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${display(title)}</title><style>
+    @page { size: 80mm auto; margin: 0; }
+    * { box-sizing: border-box; } body { margin: 0; background: #fff; color: #111; font-family: Arial, Helvetica, sans-serif; font-size: 10px; }
+    .receipt { width: 72mm; max-width: 100%; margin: 0 auto; padding: 3mm 2mm 4mm; }
+    .center { text-align: center; } .logo { display: block; width: 43mm; max-height: 17mm; object-fit: contain; margin: 0 auto 1mm; }
+    .store { font-size: 16px; font-weight: 800; letter-spacing: .5px; } .address { line-height: 1.35; }
+    .rule { border-top: 1px dashed #111; margin: 2.5mm 0; } .title { font-size: 13px; font-weight: 800; letter-spacing: .4px; }
+    .meta { display: grid; grid-template-columns: 1fr 1fr; gap: 1px 5px; line-height: 1.4; } .meta b { font-weight: 700; }
+    table { width: 100%; border-collapse: collapse; margin-top: 1mm; table-layout: fixed; } th, td { padding: 1.2mm .5mm; border-bottom: 1px dotted #555; vertical-align: top; text-align: right; word-wrap: break-word; }
+    th { border-top: 1px solid #111; border-bottom: 1px solid #111; font-size: 8px; } th:first-child, td:first-child { width: 35%; text-align: left; } th:nth-child(2) { width: 14%; } th:nth-child(3) { width: 12%; } th:nth-child(4) { width: 15%; } th:nth-child(5) { width: 9%; } th:nth-child(6) { width: 15%; }
+    .product-cell { text-align: left; } small { display: block; font-size: 8px; line-height: 1.25; font-weight: 400; }
+    .summary, .tax, .payment { margin-top: 2mm; border-top: 1px solid #111; padding-top: 1.5mm; } .summary-row, .tax-row, .payment-row { display: flex; justify-content: space-between; gap: 4mm; line-height: 1.5; }
+    .grand { font-size: 12px; font-weight: 800; border-top: 1px solid #111; margin-top: 1mm; padding-top: 1mm; } .total-tax { border-top: 1px solid #111; margin-top: 1mm; padding-top: 1mm; }
+    .missing { margin-top: 1.5mm; border: 1px dashed #777; padding: 1.5mm; font-size: 8px; line-height: 1.3; } .qr { width: 25mm; height: 25mm; object-fit: contain; display: block; margin: 2mm auto 1mm; } .missing-qr { border: 1px dashed #777; display: flex; align-items: center; justify-content: center; text-align: center; font-size: 8px; }
+    .footer { text-align: center; line-height: 1.45; margin-top: 2mm; } .no-print { display: none; }
+    @media screen { body { background: #f3f4f6; } .receipt { background: #fff; min-height: 100vh; box-shadow: 0 0 10px #0002; } }
+    @media print { body { width: 80mm; } .receipt { box-shadow: none; } }
+  </style></head><body><main class="receipt">
+    <header class="center"><img class="logo" src="${escapeHtml(logoUrl)}" alt="Aroun Stores logo"><div class="store">${display(bill.business.name)}</div><div class="address">${display(bill.business.address)}<br>GSTIN: ${display(bill.business.gstin)}<br>FSSAI: ${display(bill.business.fssai)}<br>Contact: ${display(bill.business.contact)}</div><div class="rule"></div><div class="title">${display(title)}</div></header>
+    <section class="meta"><div><b>Customer:</b> ${display(bill.customer)}</div><div><b>Code:</b> ${display(bill.customerCode)}</div><div><b>Mobile:</b> ${display(bill.phone)}</div><div><b>Points:</b> ${display(bill.points)}</div><div><b>Bill / Order Ref:</b> ${display(bill.billReference)}</div><div><b>Date:</b> ${display(bill.date)}</div><div><b>Counter:</b> ${display(bill.counter)}</div><div><b>Time:</b> ${display(bill.time)}</div></section>
+    <table><thead><tr><th>Product</th><th>MRP</th><th>Disc.</th><th>Rate</th><th>Qty</th><th>Amount</th></tr></thead><tbody>${rows || '<tr><td colspan="6">No product data available</td></tr>'}</tbody></table>
+    <section class="summary"><div class="summary-row"><span>Items</span><span>${display(bill.rows.length)}</span></div><div class="summary-row"><span>Total Quantity</span><span>${display(bill.items)}</span></div><div class="summary-row grand"><span>Total</span><span>${displayMoney(bill.total)}</span></div><div class="summary-row"><b>Net Amount</b><b>${displayMoney(bill.total)}</b></div></section>
+    <section class="tax"><div class="center"><b>GST BREAKDOWN</b></div>${taxRows}</section>
+    <div class="summary-row"><span>Today's Savings</span><span>${bill.savingsKnown ? displayMoney(bill.savings) : "Not available"}</span></div>
+    <section class="payment"><div><b>Payment Details</b></div><div class="payment-row"><span>Method / Status</span><span>${display(bill.payment)}</span></div><div class="payment-row"><span>Amount Received</span><span>${bill.amountReceived === null ? "Not available" : displayMoney(bill.amountReceived)}</span></div><div class="payment-row"><span>Balance Amount</span><span>${bill.balance === null ? "Not available" : displayMoney(bill.balance)}</span></div></section>
+    <section class="center footer"><div>For Orders: ${display(bill.business.ordersContact)}</div><div>Free Door Delivery</div>${qr}<div>Thank You</div><div>Visit Again</div></section>
+  </main></body></html>`;
 };
 
 export const openBillPrint = (model) => {
-  const popup = window.open("", "_blank", "popup,width=900,height=800");
+  const popup = window.open("", "_blank", "popup,width=420,height=900");
   if (!popup) {
     window.alert("The bill preview was blocked. Please allow pop-ups for this site and try again.");
     return false;
   }
-
   try {
     popup.document.open();
     popup.document.write(renderBillHtml(model));
@@ -173,27 +174,20 @@ export const openBillPrint = (model) => {
     popup.close();
     return false;
   }
-
   let printed = false;
   const printWhenReady = async () => {
     if (printed || popup.closed) return;
     printed = true;
+    const images = Array.from(popup.document.images || []);
+    await Promise.all(images.map(image => image.complete ? Promise.resolve() : new Promise(resolve => { image.onload = resolve; image.onerror = resolve; })));
     if (popup.document.fonts?.ready) await popup.document.fonts.ready;
-    window.setTimeout(() => {
-      if (!popup.closed) {
-        popup.focus();
-        popup.print();
-      }
-    }, 100);
+    window.setTimeout(() => { if (!popup.closed) { popup.focus(); popup.print(); } }, 100);
   };
-
   popup.addEventListener("load", printWhenReady, { once: true });
-  window.setTimeout(printWhenReady, 250);
+  window.setTimeout(printWhenReady, 300);
   return true;
 };
 
 export default function BillPrint({ model }) {
   return <button type="button" onClick={() => openBillPrint(model)}>Print Bill</button>;
 }
-
-export { billModel, customerName, customerPhone, orderDate, isPaid, isCancelled };
