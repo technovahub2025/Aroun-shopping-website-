@@ -2,10 +2,21 @@ const Order = require('../models/Order');
 const push = require('../services/pushService');
 const Cart = require('../models/Cart');
 const Product = require('../models/productModel');
+const PaymentAttempt = require('../models/PaymentAttempt');
 const mongoose = require('mongoose');
 const { ORDER_STATUSES } = require('../utils/orderStatus');
 const { sendOrderCompletionEmail, sendOrderConfirmationEmail } = require('../utils/orderCompletionEmail');
 const validId = (id) => typeof id === 'string' && /^[a-f\d]{24}$/i.test(id);
+
+const paymentIdentifiers = (paymentResult) => {
+  const payment = paymentResult?.payment && typeof paymentResult.payment === 'object'
+    ? paymentResult.payment
+    : paymentResult;
+  return {
+    paymentId: payment?.id || payment?.razorpay_payment_id || payment?.paymentId,
+    razorpayOrderId: payment?.orderId || payment?.razorpay_order_id || payment?.razorpayOrderId,
+  };
+};
 
 // Create order from cart or items passed in body
 exports.createOrder = async (req, res) => {
@@ -63,8 +74,27 @@ exports.createOrder = async (req, res) => {
       status: 'Pending',
     };
 
-    // If caller provided paymentResult (from dummy gateway), mark as paid
-    if (req.body.paymentResult) {
+    // Razorpay-paid orders require a payment attempt that this server already
+    // verified through the Razorpay API. Client-supplied fields are identifiers
+    // only and are never accepted as proof by themselves.
+    if (paymentMethod === 'razorpay' && req.body.paymentResult) {
+      const { paymentId, razorpayOrderId } = paymentIdentifiers(req.body.paymentResult);
+      const attempt = paymentId && razorpayOrderId
+        ? await PaymentAttempt.findOne({
+            user: req.user._id,
+            razorpayOrderId,
+            razorpayPaymentId: paymentId,
+            paymentVerified: true,
+          })
+        : null;
+      if (!attempt || attempt.currency !== 'INR' || attempt.amount !== Math.round(totalPrice * 100)) {
+        return res.status(400).json({ message: 'Razorpay payment has not been verified for this order' });
+      }
+      orderData.payment.status = 'paid';
+      orderData.payment.transactionId = paymentId;
+    } else if (orderData.payment.method === 'dummy' && req.body.paymentResult) {
+      // Preserve the existing legacy dummy-gateway behavior. Other methods
+      // must not become paid from arbitrary client-provided result objects.
       orderData.payment.status = 'paid';
       orderData.payment.transactionId = req.body.paymentResult.id || req.body.paymentResult.transactionId;
     }
