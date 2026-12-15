@@ -4,7 +4,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import orderApi from '../../../api/orderApi';
 import NumberedPagination from '../../components/NumberedPagination';
 import { orderAmount, orderCustomer, orderDate, orderStatus } from '../../utils/orderStatus';
-import { billModel, customerName, customerPhone, eligiblePaidOrders, isCancelled, isPaid, openBillPrint } from './BillPrint';
+import { customerName, customerPhone, eligiblePaidOrders, isCancelled, isPaid, openBillPrint, prepareBillModel } from './BillPrint';
 
 const customerKey = (order) => order.user?._id || `${customerPhone(order)}|${customerName(order)}`;
 const money = (value) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 }).format(value || 0);
@@ -97,19 +97,19 @@ export default function AdminOrders() {
   const paidSelectedOrders = eligiblePaidOrders(selectedOrders);
   const completeCustomerTotal = paidSelectedOrders.reduce((total, order) => total + (Number(order.totalPrice) || 0), 0);
 
-  const printProduct = (order, item) => openBillPrint(billModel({
+  const printProduct = (order, item) => openBillPrint(prepareBillModel({
     orders: [order],
     selectedItem: item,
     title: isPaid(order) && !isCancelled(order) ? 'Individual Product Receipt' : 'Individual Product Receipt - PAYMENT NOT COMPLETED',
     kind: 'product',
   }));
-  const printOrder = (order) => openBillPrint(billModel({
+  const printOrder = (order) => openBillPrint(prepareBillModel({
     orders: [order],
     title: isPaid(order) && !isCancelled(order) ? 'Order Bill' : 'Order Receipt - NOT A PAID TAX INVOICE',
     kind: 'order',
   }));
   const printAll = () => {
-    if (paidSelectedOrders.length) openBillPrint(billModel({ orders: paidSelectedOrders, title: 'Customer Consolidated Paid-Order Statement', kind: 'customer' }));
+    if (paidSelectedOrders.length) openBillPrint(prepareBillModel({ orders: paidSelectedOrders, title: 'Customer Consolidated Paid-Order Statement', kind: 'customer' }));
   };
 
   const openCustomer = (key) => setSearchParams(previous => {

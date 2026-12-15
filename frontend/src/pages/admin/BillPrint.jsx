@@ -1,6 +1,7 @@
 /* Shared bill model and print renderer for Admin Orders. */
 /* eslint-disable react-refresh/only-export-components */
 import React from "react";
+import productApi from "../../../api/productApi";
 import logoUrl from "../../assets/newlogo.png";
 
 const BUSINESS = {
@@ -11,6 +12,7 @@ const BUSINESS = {
   contact: "9894569813",
   ordersContact: "8438432000",
 };
+const PAYMENT_QR_PATH = "/images/aroun-stores-upi-qr.webp";
 
 const money = (value) => Number.isFinite(Number(value))
   ? new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", minimumFractionDigits: 2 }).format(Number(value))
@@ -18,14 +20,24 @@ const money = (value) => Number.isFinite(Number(value))
 const number = (value) => Number.isFinite(Number(value)) ? Number(value) : null;
 const text = (value) => value === undefined || value === null || value === "" ? "Not available" : String(value);
 const snapshotFor = (item) => item?.billingSnapshot || item?.billing || item?.invoiceSnapshot || null;
+const productIdFor = (item) => {
+  const product = item?.product;
+  if (product && typeof product === "object") return product._id || product.id || null;
+  return product || item?.productId || item?.product_id || null;
+};
+const isProductId = (value) => /^[a-f\d]{24}$/i.test(String(value || ""));
 
-const itemDetails = (item) => {
+const itemDetails = (item, productRecord = null) => {
   const snapshot = snapshotFor(item);
+  const product = item?.product && typeof item.product === "object" ? item.product : productRecord;
   const quantity = number(item?.quantity) || 0;
   const rate = number(snapshot?.sellingRate ?? snapshot?.rate ?? item?.price);
   const amount = rate === null ? null : rate * quantity;
-  const mrp = number(snapshot?.mrp);
-  const discount = number(snapshot?.discount ?? snapshot?.discountAmount ?? snapshot?.discountPercent);
+  const mrp = number(snapshot?.mrp ?? product?.mrp);
+  const discountAmount = number(snapshot?.discountAmount);
+  const discount = discountAmount === null
+    ? number(snapshot?.discountPercent ?? snapshot?.discount ?? product?.discount)
+    : null;
   const taxableValue = number(snapshot?.taxableValue);
   const cgst = number(snapshot?.cgst);
   const sgst = number(snapshot?.sgst);
@@ -33,9 +45,9 @@ const itemDetails = (item) => {
   const gstRate = number(snapshot?.gstRate ?? snapshot?.gstPercentage);
   const savings = number(snapshot?.savings ?? snapshot?.savingAmount);
   return {
-    name: item?.name || "Unnamed product",
+    name: item?.name || product?.title || product?.name || "Unnamed product",
     hsn: snapshot?.hsn || snapshot?.hsnCode || null,
-    mrp, discount, rate, quantity, amount, gstRate, taxableValue, cgst, sgst, gstAmount, savings,
+    mrp, discount, discountAmount, rate, quantity, amount, gstRate, taxableValue, cgst, sgst, gstAmount, savings,
     hasTaxSnapshot: Boolean(snapshot && (snapshot.gstRate !== undefined || snapshot.gstPercentage !== undefined || snapshot.cgst !== undefined || snapshot.sgst !== undefined || snapshot.taxableValue !== undefined)),
   };
 };
@@ -50,13 +62,13 @@ export const eligiblePaidOrders = (orders = []) => orders.filter(order => isPaid
 
 const paymentLabel = (order) => [order?.payment?.method, order?.payment?.status, order?.payment?.transactionId]
   .filter(Boolean).join(" / ") || "Not available";
-const rowsFor = (orders = [], selectedItem) => (orders || []).flatMap(order => {
+const rowsFor = (orders = [], selectedItem, productRecords = {}) => (orders || []).flatMap(order => {
   const items = selectedItem ? [selectedItem] : (order.items || []);
-  return items.map(item => ({ order, details: itemDetails(item) }));
+  return items.map(item => ({ order, details: itemDetails(item, productRecords[String(productIdFor(item))]) }));
 });
 
-export const billModel = ({ orders = [], selectedItem, title, kind } = {}) => {
-  const rows = rowsFor(orders, selectedItem);
+export const billModel = ({ orders = [], selectedItem, title, kind, productRecords = {} } = {}) => {
+  const rows = rowsFor(orders, selectedItem, productRecords);
   const lineTotal = rows.reduce((sum, row) => sum + (row.details.amount || 0), 0);
   const storedOrderTotal = !selectedItem && orders.length === 1 ? number(orders[0]?.totalPrice) : null;
   const consolidatedTotal = !selectedItem && orders.length > 1
@@ -98,6 +110,35 @@ export const billModel = ({ orders = [], selectedItem, title, kind } = {}) => {
   };
 };
 
+const needsProductLookup = (item) => {
+  const snapshot = snapshotFor(item);
+  const embeddedProduct = item?.product && typeof item.product === "object" ? item.product : null;
+  return number(snapshot?.mrp) === null && number(embeddedProduct?.mrp) === null ||
+    number(snapshot?.discount ?? snapshot?.discountAmount ?? snapshot?.discountPercent) === null && number(embeddedProduct?.discount) === null;
+};
+
+export const prepareBillModel = async (options = {}) => {
+  const orders = options.orders || [];
+  const selectedItems = options.selectedItem ? [options.selectedItem] : orders.flatMap(order => order.items || []);
+  const productRecords = {};
+  const ids = [...new Set(selectedItems
+    .filter(needsProductLookup)
+    .map(productIdFor)
+    .filter(isProductId)
+    .map(String))];
+
+  await Promise.all(ids.map(async (id) => {
+    try {
+      const { data } = await productApi.getById(id);
+      if (data) productRecords[id] = data;
+    } catch (error) {
+      console.warn(`Product ${id} could not be loaded for bill display`, error);
+    }
+  }));
+
+  return billModel({ ...options, productRecords });
+};
+
 const escapeHtml = (value) => String(value ?? "")
   .replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
   .replaceAll('"', "&quot;").replaceAll("'", "&#039;");
@@ -117,7 +158,7 @@ export const renderBillHtml = (model = {}) => {
     <tr>
       <td class="product-cell"><b>${display(details.name)}</b><small>HSN: ${dash(details.hsn)} | GST: ${details.gstRate === null ? "&mdash;" : `${display(details.gstRate)}%`}</small><small>Order: ${display(order?._id)}</small></td>
       <td>${dashMoney(details.mrp)}</td>
-      <td>${dash(details.discount)}</td>
+      <td>${details.discountAmount !== null ? displayMoney(details.discountAmount) : details.discount === null ? "&mdash;" : `${display(details.discount)}%`}</td>
       <td>${dashMoney(details.rate)}</td>
       <td>${dash(details.quantity)}</td>
       <td>${dashMoney(details.amount)}</td>
@@ -130,7 +171,7 @@ export const renderBillHtml = (model = {}) => {
     <div class="tax-row"><span>CGST</span><span>${bill.cgstKnown ? displayMoney(bill.cgst) : "&mdash;"}</span></div>
     <div class="tax-row total-tax"><b>Total Amount</b><b>${bill.gstKnown ? displayMoney(bill.gst) : "&mdash;"}</b></div>
     ${bill.hasAnyTaxSnapshot ? "" : '<small class="tax-note">Saved GST snapshot unavailable; no tax was reconstructed.</small>'}`;
-  const qr = bill.qrUrl ? `<div class="qr-wrap"><div class="qr-label">SCAN TO PAY</div><img class="qr" src="${escapeHtml(bill.qrUrl)}" alt="Scan to pay QR code"></div>` : "";
+  const qr = `<div class="qr-wrap"><div class="qr-label">SCAN TO PAY</div><img class="qr" src="${PAYMENT_QR_PATH}" alt="Aroun Stores UPI QR code"></div>`;
   const title = bill.kind === "product" ? "CashBill / PRODUCT COPY" : "CashBill / COPY BILL";
 
   return `<!doctype html><html><head><meta charset="utf-8"><title>${display(title)}</title><style>
@@ -146,7 +187,7 @@ export const renderBillHtml = (model = {}) => {
     .product-cell { text-align: left; overflow-wrap: anywhere; } .product-cell b { font-size: 8.5px; } small { display: block; font-size: 7px; line-height: 1.15; font-weight: 400; overflow-wrap: anywhere; }
     .summary, .tax, .payment { margin-top: 1.8mm; border-top: 1px solid #111; padding-top: 1.2mm; } .summary-row, .tax-row, .payment-row { display: flex; justify-content: space-between; gap: 3mm; line-height: 1.35; font-size: 8.5px; }
     .grand { font-size: 11px; font-weight: 800; border-top: 1px solid #111; margin-top: 1mm; padding-top: 1mm; } .total-tax { border-top: 1px solid #111; margin-top: 1mm; padding-top: 1mm; }
-    .tax-note { margin-top: 1mm; font-size: 7px; color: #333; } .qr-wrap { margin: 1.5mm auto 0; text-align: center; } .qr-label { font-size: 8px; font-weight: 700; } .qr { width: 22mm; height: 22mm; object-fit: contain; display: block; margin: .8mm auto 0; }
+    .tax-note { margin-top: 1mm; font-size: 7px; color: #333; } .qr-wrap { margin: 1.5mm auto 0; text-align: center; break-inside: avoid; page-break-inside: avoid; } .qr-label { font-size: 8px; font-weight: 700; } .qr { width: 24mm; height: 24mm; max-width: 100%; object-fit: contain; display: block; margin: .8mm auto 0; image-rendering: pixelated; }
     .footer { text-align: center; line-height: 1.3; margin-top: 1.8mm; font-size: 8.5px; } .no-print { display: none; }
     tr, .summary, .tax, .payment, .footer { break-inside: avoid; page-break-inside: avoid; }
     @media screen { body { background: #f3f4f6; } .receipt { background: #fff; min-height: 100vh; box-shadow: 0 0 10px #0002; } }
@@ -159,28 +200,43 @@ export const renderBillHtml = (model = {}) => {
     <section class="tax"><div class="center"><b>GST BREAKDOWN</b></div>${taxRows}</section>
     <div class="summary-row"><span>Today's Savings</span><span>${bill.savingsKnown ? displayMoney(bill.savings) : "&mdash;"}</span></div>
     <section class="payment"><div><b>Payment Details</b></div><div class="payment-row"><span>Method / Status</span><span class="wrap">${display(bill.payment)}</span></div><div class="payment-row"><span>Amount Received</span><span>${bill.amountReceived === null ? "&mdash;" : displayMoney(bill.amountReceived)}</span></div><div class="payment-row"><span>Balance Amount</span><span>${bill.balance === null ? "&mdash;" : displayMoney(bill.balance)}</span></div></section>
-    <section class="center footer"><div>For Orders: ${display(bill.business.ordersContact)}</div><div>Free Door Delivery</div>${qr}<div>Thank You</div><div>Visit Again</div></section>
+    <section class="center footer"><div>For Orders: ${display(bill.business.ordersContact)}</div><div>Free Door Delivery</div><div>Thank You!!</div><div>Visit Again!!!</div>${qr}</section>
   </main></body></html>`;
 };
 
-export const openBillPrint = (model) => {
+export const openBillPrint = (modelOrPromise) => {
   const popup = window.open("", "_blank", "popup,width=420,height=900");
   if (!popup) {
     window.alert("The bill preview was blocked. Please allow pop-ups for this site and try again.");
     return false;
   }
-  try {
+  const writeHtml = (html) => {
     popup.document.open();
-    popup.document.write(renderBillHtml(model));
+    popup.document.write(html);
     popup.document.close();
-  } catch (error) {
-    console.error("Unable to render bill preview", error);
+  };
+  const loadingHtml = `<!doctype html><html><body style="font-family:Arial,sans-serif;padding:24px">Preparing bill preview...</body></html>`;
+  try { writeHtml(loadingHtml); } catch (error) {
+    console.error("Unable to open bill preview", error);
     popup.close();
     return false;
   }
+  let contentReady = false;
+  Promise.resolve(modelOrPromise).then(model => {
+    if (!popup.closed) {
+      writeHtml(renderBillHtml(model));
+      contentReady = true;
+    }
+  }).catch(error => {
+    console.error("Unable to prepare bill preview", error);
+    if (!popup.closed) {
+      writeHtml("<!doctype html><html><body style=\"font-family:Arial,sans-serif;padding:24px\">Unable to prepare bill preview.</body></html>");
+      contentReady = true;
+    }
+  });
   let printed = false;
   const printWhenReady = async () => {
-    if (printed || popup.closed) return;
+    if (printed || popup.closed || !contentReady) return;
     printed = true;
     const images = Array.from(popup.document.images || []);
     await Promise.all(images.map(image => image.complete ? Promise.resolve() : new Promise(resolve => { image.onload = resolve; image.onerror = resolve; })));
