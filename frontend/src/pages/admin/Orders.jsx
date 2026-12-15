@@ -3,11 +3,24 @@ import { ChevronRight, Printer, RefreshCw, Search } from 'lucide-react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import orderApi from '../../../api/orderApi';
 import NumberedPagination from '../../components/NumberedPagination';
-import { orderAmount, orderCustomer, orderDate, orderStatus } from '../../utils/orderStatus';
+import { orderAmount, orderCustomer, orderStatus } from '../../utils/orderStatus';
 import { customerName, customerPhone, eligiblePaidOrders, isCancelled, isPaid, openBillPrint, prepareBillModel } from './BillPrint';
 
 const customerKey = (order) => order.user?._id || `${customerPhone(order)}|${customerName(order)}`;
 const money = (value) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 }).format(value || 0);
+const formatOrderDate = (value) => {
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(date.getTime())
+    ? 'Date unavailable'
+    : new Intl.DateTimeFormat('en-IN', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true,
+    }).format(date);
+};
 const uniqueOrders = (items) => {
   const seen = new Set();
   return (Array.isArray(items) ? items : []).filter(order => {
@@ -105,18 +118,12 @@ export default function AdminOrders() {
     const createdAt = order.createdAt ? new Date(order.createdAt) : null;
     return !range || (createdAt && createdAt >= range.start && createdAt <= range.end);
   }) : [], [orders, range, selected, statusFilter]);
-  const paidSelectedOrders = eligiblePaidOrders(selectedOrders);
-  const completeCustomerTotal = paidSelectedOrders.reduce((total, order) => total + (Number(order.totalPrice) || 0), 0);
-
   const printProduct = (order, item) => openBillPrint(prepareBillModel({
     orders: [order],
     selectedItem: item,
     title: isPaid(order) && !isCancelled(order) ? 'Individual Product Receipt' : 'Individual Product Receipt - PAYMENT NOT COMPLETED',
     kind: 'product',
   }));
-  const printAll = () => {
-    if (paidSelectedOrders.length) openBillPrint(prepareBillModel({ orders: paidSelectedOrders, title: 'Customer Consolidated Paid-Order Statement', kind: 'customer' }));
-  };
 
   const openCustomer = (key) => setSearchParams(previous => {
     const next = new URLSearchParams(previous);
@@ -165,14 +172,11 @@ export default function AdminOrders() {
           {selected && <section className="rounded-xl border border-gray-200 bg-white p-3 shadow-sm sm:p-5">
             <div className="flex flex-wrap items-start justify-between gap-3 border-b border-gray-200 pb-4"><div><h2 className="text-base font-semibold text-gray-900">Customer: {selected.name}</h2><p className="mt-2 text-xs text-gray-500">Mobile: {selected.phone} · {selected.orders.length} total orders</p></div><button type="button" onClick={clearSelection} className="text-xs text-gray-500 hover:text-gray-800">Back to customers</button></div>
             <div className="mt-2">
-              {selectedOrders.length === 0 ? <p className="py-6 text-sm text-gray-500">No orders match the selected filters.</p> : selectedOrders.map(order => <article key={order._id} className="border-b border-gray-200 py-5 last:border-b-0"><div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0"><h3 className="text-sm font-semibold text-gray-900">Order #{order._id}</h3><p className="mt-3 break-words text-sm text-gray-800">{order.items?.map(item => item.name).join(', ') || 'No product information'}</p><p className="mt-2 text-lg font-semibold text-gray-900">{money(order.totalPrice)}</p><p className="mt-2 text-xs text-gray-500">{orderDate(order)} · {order.payment?.status || 'pending'} · {orderStatus(order.status)}</p></div></div><div className="mt-4 space-y-2">{(order.items || []).map((item, index) => <div key={`${order._id}-${index}`} className="flex flex-wrap items-center justify-between gap-2 text-sm text-gray-600"><span className="min-w-0 break-words">{item.name} × {item.quantity}</span><button type="button" onClick={() => printProduct(order, item)} className="inline-flex shrink-0 items-center gap-1 rounded-full border border-gray-300 px-3 py-1.5 text-xs text-gray-700 hover:bg-gray-50"><Printer size={14} /> Product Bill</button></div>)}</div></article>)}
+              {selectedOrders.length === 0 ? <p className="py-6 text-sm text-gray-500">No orders match the selected filters.</p> : selectedOrders.map(order => <article key={order._id} className="border-b border-gray-200 py-5 last:border-b-0"><div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0"><h3 className="text-sm font-semibold text-gray-900">Order #{order._id}</h3><p className="mt-3 break-words text-sm text-gray-800">{order.items?.map(item => item.name).join(', ') || 'No product information'}</p><p className="mt-2 text-lg font-semibold text-gray-900">{money(order.totalPrice)}</p><p className="mt-2 text-xs text-gray-500">{formatOrderDate(order.createdAt)} · {order.payment?.status || 'pending'} · {orderStatus(order.status)}</p></div></div><div className="mt-4 space-y-2">{(order.items || []).map((item, index) => <div key={`${order._id}-${index}`} className="flex flex-wrap items-center justify-between gap-2 text-sm text-gray-600"><span className="min-w-0 break-words">{item.name} × {item.quantity}</span><button type="button" onClick={() => printProduct(order, item)} className="inline-flex shrink-0 items-center gap-1 rounded-full border border-gray-300 px-3 py-1.5 text-xs text-gray-700 hover:bg-gray-50"><Printer size={14} /> Product Bill</button></div>)}</div></article>)}
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 pt-5"><span className="font-semibold text-gray-900">Complete Customer Total</span><strong className="text-lg text-gray-900">{money(completeCustomerTotal)}</strong></div>
-            <button type="button" onClick={printAll} disabled={!paidSelectedOrders.length} className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-full bg-green-600 py-2.5 text-sm font-medium text-white shadow-sm hover:bg-green-700 disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-gray-500"><Printer size={16} /> Print All Products Bill</button>
-            <p className="mt-3 text-xs text-gray-500">The complete total and consolidated print include only paid, non-cancelled orders in the selected date/status range. Original order references are retained.</p>
           </section>}
 
-          {!selected && isAllOrdersPage && <section className="min-w-0 rounded-xl border border-gray-200 bg-white p-3 shadow-sm sm:p-5"><div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-sm font-semibold text-gray-900">All Orders</h2><span className="text-xs text-gray-500">{filteredOrders.length} matching</span></div>{filteredOrders.length === 0 ? <p className="py-5 text-sm text-gray-500">No orders match the selected filters.</p> : <div className="mt-3 max-w-full overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm"><thead className="border-b border-gray-200 text-xs uppercase tracking-wide text-gray-500"><tr>{['Order ID', 'Customer', 'Products', 'Amount', 'Payment', 'Date', 'Status', 'Action'].map(label => <th key={label} className="p-3">{label}</th>)}</tr></thead><tbody>{filteredOrders.slice((page - 1) * 20, page * 20).map(order => <tr key={order._id} className="border-b border-gray-100 text-gray-700"><td className="p-3 font-mono text-xs">#{order._id}</td><td className="p-3">{orderCustomer(order)}</td><td className="p-3">{order.items?.map((item, index) => <div key={index}>{item.name} × {item.quantity}</div>)}</td><td className="p-3 whitespace-nowrap">{orderAmount(order.totalPrice)}</td><td className="p-3 capitalize">{order.payment?.status || 'pending'}</td><td className="p-3">{orderDate(order.createdAt)}</td><td className="p-3">{orderStatus(order.status)}</td><td className="p-3"><div className="flex flex-col gap-2"><Link to={`/admin/orders/${order._id}`} className="text-red-600 hover:underline">View</Link>{(order.items || []).map((item, index) => <button key={`${order._id}-product-${index}`} type="button" onClick={() => printProduct(order, item)} className="inline-flex items-center gap-1 text-xs text-gray-500 hover:text-gray-900"><Printer size={13} /> Product Bill</button>)}</div></td></tr>)}</tbody></table></div>}{filteredOrders.length > 20 && <NumberedPagination label="Order pages" page={page} totalPages={Math.ceil(filteredOrders.length / 20)} onPageChange={setPage} loading={loading} />}</section>}
+          {!selected && isAllOrdersPage && <section className="min-w-0 rounded-xl border border-gray-200 bg-white p-3 shadow-sm sm:p-5"><div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-sm font-semibold text-gray-900">All Orders</h2><span className="text-xs text-gray-500">{filteredOrders.length} matching</span></div>{filteredOrders.length === 0 ? <p className="py-5 text-sm text-gray-500">No orders match the selected filters.</p> : <div className="mt-3 max-w-full overflow-x-auto"><table className="w-full min-w-[760px] text-left text-sm"><thead className="border-b border-gray-200 text-xs uppercase tracking-wide text-gray-500"><tr>{['Order ID', 'Customer', 'Products', 'Amount', 'Payment', 'Date', 'Status', 'Action'].map(label => <th key={label} className="p-3">{label}</th>)}</tr></thead><tbody>{filteredOrders.slice((page - 1) * 20, page * 20).map(order => <tr key={order._id} className="border-b border-gray-100 text-gray-700"><td className="p-3 font-mono text-xs">#{order._id}</td><td className="p-3">{orderCustomer(order)}</td><td className="p-3">{order.items?.map((item, index) => <div key={index}>{item.name} × {item.quantity}</div>)}</td><td className="p-3 whitespace-nowrap">{orderAmount(order.totalPrice)}</td><td className="p-3 capitalize">{order.payment?.status || 'pending'}</td><td className="p-3">{formatOrderDate(order.createdAt)}</td><td className="p-3">{orderStatus(order.status)}</td><td className="p-3"><div className="flex flex-col gap-2"><Link to={`/admin/orders/${order._id}`} className="text-red-600 hover:underline">View</Link>{(order.items || []).map((item, index) => <button key={`${order._id}-product-${index}`} type="button" onClick={() => printProduct(order, item)} className="inline-flex items-center gap-1 text-xs text-gray-500 hover:text-gray-900"><Printer size={13} /> Product Bill</button>)}</div></td></tr>)}</tbody></table></div>}{filteredOrders.length > 20 && <NumberedPagination label="Order pages" page={page} totalPages={Math.ceil(filteredOrders.length / 20)} onPageChange={setPage} loading={loading} />}</section>}
         </>}
       </div>
     </section>
