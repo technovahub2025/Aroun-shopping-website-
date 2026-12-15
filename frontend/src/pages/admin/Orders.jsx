@@ -8,6 +8,15 @@ import { customerName, customerPhone, eligiblePaidOrders, isCancelled, isPaid, o
 
 const customerKey = (order) => order.user?._id || `${customerPhone(order)}|${customerName(order)}`;
 const money = (value) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 }).format(value || 0);
+const uniqueOrders = (items) => {
+  const seen = new Set();
+  return (Array.isArray(items) ? items : []).filter(order => {
+    const id = String(order?._id || '');
+    if (!id || seen.has(id)) return !id;
+    seen.add(id);
+    return true;
+  });
+};
 
 export default function AdminOrders() {
   const [orders, setOrders] = useState([]);
@@ -27,7 +36,7 @@ export default function AdminOrders() {
     setError('');
     try {
       const { data } = await orderApi.listAll({ forceRefresh: true });
-      setOrders(data || []);
+      setOrders(uniqueOrders(data));
       setPage(1);
     } catch {
       setError('Unable to load orders. Please try again.');

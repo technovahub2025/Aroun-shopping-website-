@@ -176,7 +176,7 @@ export const renderBillHtml = (model = {}) => {
   return `<!doctype html><html><head><meta charset="utf-8"><title>${display(title)}</title><style>
     @page { size: 80mm auto; margin: 0; }
     * { box-sizing: border-box; } body { margin: 0; background: #fff; color: #111; font-family: Arial, Helvetica, sans-serif; font-size: 10px; }
-    .receipt { width: 72mm; max-width: 100%; margin: 0 auto; padding: 1.8mm 1.8mm 2.5mm; }
+    .receipt { width: 72mm; max-width: 100%; height: auto; min-height: 0; max-height: none; overflow: visible; margin: 0 auto; padding: 1.8mm 1.8mm 2.5mm; }
     .center { text-align: center; } .logo { display: block; width: 43mm; max-height: 17mm; object-fit: contain; margin: 0 auto .3mm; }
     .store { font-size: 15px; font-weight: 800; letter-spacing: .35px; } .address { line-height: 1.18; font-size: 8.2px; }
     .rule { border-top: 1px dashed #111; margin: 1.6mm 0; } .title { font-size: 12px; font-weight: 800; letter-spacing: .3px; }
@@ -188,11 +188,11 @@ export const renderBillHtml = (model = {}) => {
     .summary-row span:last-child, .payment-row span:last-child { text-align: right; overflow-wrap: anywhere; } .grand { font-size: 10.8px; font-weight: 800; border-top: 1px solid #111; margin-top: .8mm; padding-top: .8mm; } .savings { border-bottom: 1px solid #111; padding: 1mm 0; font-weight: 700; }
     .tax-grid { display: grid; grid-template-columns: 15% 27% 16% 16% 26%; gap: 0; text-align: right; align-items: baseline; } .tax-grid > * { min-width: 0; overflow-wrap: anywhere; } .tax-grid > :first-child { text-align: left; } .tax-head { margin-top: 1mm; padding-bottom: .6mm; border-bottom: 1px solid #111; font-size: 6.8px; } .tax-values { padding-top: .7mm; font-size: 7.4px; } .tax-note { margin-top: 1mm; font-size: 6.8px; color: #333; }
     .qr-wrap { width: 26mm; margin: 0; text-align: center; break-inside: avoid; page-break-inside: avoid; } .qr-label { font-size: 7px; font-weight: 700; margin-top: .5mm; } .qr { width: 24mm; height: 24mm; max-width: 100%; object-fit: contain; display: block; margin: 0 auto; image-rendering: pixelated; }
-    .footer { display: grid; grid-template-columns: minmax(0, 1fr) 26mm; align-items: end; column-gap: 2mm; text-align: left; line-height: 1.3; margin-top: 1.5mm; font-size: 8px; } .footer-copy { align-self: center; } .footer .qr-wrap { justify-self: end; } .no-print { display: none; }
+    .footer { display: grid; grid-template-columns: minmax(0, 1fr) 26mm; align-items: end; column-gap: 2mm; text-align: left; line-height: 1.3; margin-top: 1.5mm; font-size: 8px; } .footer-copy { align-self: center; } .footer .qr-wrap { justify-self: end; } .print-controls { width: 72mm; margin: 0 auto 3mm; text-align: right; } .print-controls button { border: 1px solid #555; border-radius: 3px; background: #fff; padding: 1.5mm 3mm; font: inherit; cursor: pointer; } .no-print { display: block; }
     tr, .summary, .tax, .payment, .footer { break-inside: avoid; page-break-inside: avoid; }
-    @media screen { body { background: #f3f4f6; } .receipt { background: #fff; min-height: 100vh; box-shadow: 0 0 10px #0002; } }
-    @media print { body { width: 80mm; } .receipt { box-shadow: none; } }
-  </style></head><body><main class="receipt">
+    @media screen { body { background: #f3f4f6; } .receipt { background: #fff; box-shadow: 0 0 10px #0002; } }
+    @media print { body { width: 80mm; height: auto; min-height: 0; overflow: visible; } .receipt { box-shadow: none; } .no-print { display: none !important; } }
+  </style></head><body><div class="print-controls no-print"><button type="button" onclick="window.print()">Print receipt</button></div><main class="receipt">
     <header class="center"><img class="logo" src="${escapeHtml(logoUrl)}" alt="Aroun Stores logo"><div class="store">${display(bill.business.name)}</div><div class="address">${display(bill.business.address)}<br>GSTIN: ${display(bill.business.gstin)}<br>FSSAI: ${display(bill.business.fssai)}<br>Contact: ${display(bill.business.contact)}</div><div class="rule"></div><div class="title">${display(title)}</div></header>
     <section class="meta"><div class="meta-item"><span class="meta-label">NAME:</span><span class="meta-value">${display(bill.customer)}</span></div><div class="meta-item"><span class="meta-label">CODE:</span><span class="meta-value">${display(bill.customerCode)}</span></div><div class="meta-item"><span class="meta-label">MOBILE:</span><span class="meta-value">${display(bill.phone)}</span></div><div class="meta-item"><span class="meta-label">POINTS:</span><span class="meta-value">${display(bill.points)}</span></div><div class="meta-item"><span class="meta-label">BILL NO:</span><span class="meta-value">${display(bill.billReference)}</span></div><div class="meta-item"><span class="meta-label">DATE:</span><span class="meta-value">${display(bill.date)}</span></div><div class="meta-item"><span class="meta-label">COUNTER:</span><span class="meta-value">${display(bill.counter)}</span></div><div class="meta-item"><span class="meta-label">TIME:</span><span class="meta-value">${display(bill.time)}</span></div></section>
     <table><thead><tr><th>Product</th><th>MRP</th><th>Disc.</th><th>Rate</th><th>Qty</th><th>Amount</th></tr></thead><tbody>${rows || '<tr><td colspan="6">No product data available</td></tr>'}</tbody></table>
@@ -204,6 +204,32 @@ export const renderBillHtml = (model = {}) => {
   </main></body></html>`;
 };
 
+const waitForWindowLoad = (popup) => new Promise(resolve => {
+  let settled = false;
+  const finish = () => {
+    if (settled) return;
+    settled = true;
+    resolve();
+  };
+  popup.addEventListener("load", finish, { once: true });
+  if (popup.document.readyState === "complete") queueMicrotask(finish);
+});
+
+const waitForImages = async (popup) => {
+  const images = Array.from(popup.document.images || []);
+  await Promise.all(images.map(image => image.complete
+    ? Promise.resolve()
+    : new Promise(resolve => {
+      image.addEventListener("load", resolve, { once: true });
+      image.addEventListener("error", resolve, { once: true });
+    })));
+};
+
+const waitForLayout = (popup) => new Promise(resolve => {
+  const frame = popup.requestAnimationFrame || (callback => popup.setTimeout(callback, 0));
+  frame(() => frame(resolve));
+});
+
 export const openBillPrint = (modelOrPromise) => {
   const popup = window.open("", "_blank", "popup,width=420,height=900");
   if (!popup) {
@@ -214,6 +240,7 @@ export const openBillPrint = (modelOrPromise) => {
     popup.document.open();
     popup.document.write(html);
     popup.document.close();
+    return waitForWindowLoad(popup);
   };
   const loadingHtml = `<!doctype html><html><body style="font-family:Arial,sans-serif;padding:24px">Preparing bill preview...</body></html>`;
   try { writeHtml(loadingHtml); } catch (error) {
@@ -221,30 +248,25 @@ export const openBillPrint = (modelOrPromise) => {
     popup.close();
     return false;
   }
-  let contentReady = false;
   Promise.resolve(modelOrPromise).then(model => {
     if (!popup.closed) {
-      writeHtml(renderBillHtml(model));
-      contentReady = true;
+      const loaded = writeHtml(renderBillHtml(model));
+      return loaded.then(async () => {
+        await waitForImages(popup);
+        if (popup.document.fonts?.ready) await popup.document.fonts.ready;
+        await waitForLayout(popup);
+        if (!popup.closed) {
+          popup.focus();
+          popup.print();
+        }
+      });
     }
   }).catch(error => {
     console.error("Unable to prepare bill preview", error);
     if (!popup.closed) {
-      writeHtml("<!doctype html><html><body style=\"font-family:Arial,sans-serif;padding:24px\">Unable to prepare bill preview.</body></html>");
-      contentReady = true;
+      writeHtml("<!doctype html><html><body style=\"font-family:Arial,sans-serif;padding:24px;font-family:Arial,sans-serif\"><p>Unable to prepare bill preview.</p><button type=\"button\" onclick=\"window.print()\">Print</button></body></html>");
     }
   });
-  let printed = false;
-  const printWhenReady = async () => {
-    if (printed || popup.closed || !contentReady) return;
-    printed = true;
-    const images = Array.from(popup.document.images || []);
-    await Promise.all(images.map(image => image.complete ? Promise.resolve() : new Promise(resolve => { image.onload = resolve; image.onerror = resolve; })));
-    if (popup.document.fonts?.ready) await popup.document.fonts.ready;
-    window.setTimeout(() => { if (!popup.closed) { popup.focus(); popup.print(); } }, 100);
-  };
-  popup.addEventListener("load", printWhenReady, { once: true });
-  window.setTimeout(printWhenReady, 300);
   return true;
 };
 
