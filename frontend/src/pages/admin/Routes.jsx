@@ -14,6 +14,7 @@ const AdminRoutes = () => {
       <Route path="/" element={<Products />} />
       <Route path="deleted-products" element={<DeletedProducts />} />
       <Route path="orders" element={<AdminOrders />} />
+      <Route path="orders/all" element={<AdminOrders />} />
       <Route path="orders/:id" element={<OrderDetails />} />
       {/* <Route path="users" element={<div>Users Management (Coming Soon)</div>} />
       <Route path="settings" element={<div>Settings (Coming Soon)</div>} /> */}
