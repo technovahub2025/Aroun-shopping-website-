@@ -156,9 +156,9 @@ export const renderBillHtml = (model = {}) => {
     business: { ...BUSINESS, ...(model.business || {}) },
     rows: Array.isArray(model.rows) ? model.rows : [],
   };
-  const rows = bill.rows.map(({ order, details }) => `
+  const rows = bill.rows.map(({ details }) => `
     <tr>
-      <td class="product-cell"><b>${display(details.name)}</b><small>HSN: ${dash(details.hsn)} | GST: ${details.gstRate === null ? "&mdash;" : `${display(details.gstRate)}%`}</small><small>Order: ${display(order?._id)}</small></td>
+      <td class="product-cell"><b>${display(details.name)}</b><small>HSN: ${dash(details.hsn)} | GST: ${details.gstRate === null ? "&mdash;" : `${display(details.gstRate)}%`}</small></td>
       <td>${dashMoney(details.mrp)}</td>
       <td>${details.discountAmount !== null ? displayMoney(details.discountAmount) : details.discount === null ? "&mdash;" : `${display(details.discount)}%`}</td>
       <td>${dashMoney(details.rate)}</td>
@@ -169,7 +169,7 @@ export const renderBillHtml = (model = {}) => {
   const taxRows = `
     <div class="tax-grid tax-head"><b>GST %</b><b>Taxable Value</b><b>SGST</b><b>CGST</b><b>Total Amt</b></div>
     <div class="tax-grid tax-values"><span>${gstRates.length ? escapeHtml(gstRates.join(", ")) : "&mdash;"}</span><span>${bill.taxableKnown ? displayMoney(bill.taxable) : "&mdash;"}</span><span>${bill.sgstKnown ? displayMoney(bill.sgst) : "&mdash;"}</span><span>${bill.cgstKnown ? displayMoney(bill.cgst) : "&mdash;"}</span><b>${bill.gstKnown ? displayMoney(bill.gst) : "&mdash;"}</b></div>
-    ${bill.hasAnyTaxSnapshot ? "" : '<small class="tax-note">Saved GST snapshot unavailable; no tax was reconstructed.</small>'}`;
+    `;
   const qr = `<div class="qr-wrap"><div class="qr-label">SCAN TO PAY</div><img class="qr" src="${PAYMENT_QR_PATH}" alt="Aroun Stores UPI QR code"></div>`;
   const title = bill.kind === "product" ? "CashBill / PRODUCT COPY" : "CashBill / COPY BILL";
 
