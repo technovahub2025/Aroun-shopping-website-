@@ -60,8 +60,10 @@ export const isPaid = (order) => order?.payment?.status === "paid";
 export const isCancelled = (order) => String(order?.status || "").toLowerCase() === "cancelled";
 export const eligiblePaidOrders = (orders = []) => orders.filter(order => isPaid(order) && !isCancelled(order));
 
-const paymentLabel = (order) => [order?.payment?.method, order?.payment?.status, order?.payment?.transactionId]
-  .filter(Boolean).join(" / ") || "Not available";
+const paymentLabel = (order) => {
+  const method = String(order?.payment?.method || "").toLowerCase();
+  return ["cash", "cod"].includes(method) ? "CASH" : "ONLINE";
+};
 const rowsFor = (orders = [], selectedItem, productRecords = {}) => (orders || []).flatMap(order => {
   const items = selectedItem ? [selectedItem] : (order.items || []);
   return items.map(item => ({ order, details: itemDetails(item, productRecords[String(productIdFor(item))]) }));
@@ -199,7 +201,7 @@ export const renderBillHtml = (model = {}) => {
     <section class="summary"><div class="summary-row"><span>Items</span><span>${display(bill.rows.length)}</span></div><div class="summary-row"><span>Total Quantity</span><span>${display(bill.items)}</span></div><div class="summary-row grand"><span>Total</span><span>${displayMoney(bill.total)}</span></div><div class="summary-row"><b>Net Amount</b><b>${displayMoney(bill.total)}</b></div></section>
     <section class="tax"><div class="center"><b>GST BREAKDOWN</b></div>${taxRows}</section>
     <div class="summary-row"><span>Today's Savings</span><span>${bill.savingsKnown ? displayMoney(bill.savings) : "&mdash;"}</span></div>
-    <section class="payment"><div><b>Payment Details</b></div><div class="payment-row"><span>Method / Status</span><span class="wrap">${display(bill.payment)}</span></div><div class="payment-row"><span>Amount Received</span><span>${bill.amountReceived === null ? "&mdash;" : displayMoney(bill.amountReceived)}</span></div><div class="payment-row"><span>Balance Amount</span><span>${bill.balance === null ? "&mdash;" : displayMoney(bill.balance)}</span></div></section>
+    <section class="payment"><div><b>Payment Method</b></div><div class="payment-row"><span>Method</span><span>${display(bill.payment)}</span></div><div class="payment-row"><span>Amount Received</span><span>${bill.amountReceived === null ? "&mdash;" : displayMoney(bill.amountReceived)}</span></div><div class="payment-row"><span>Balance Amount</span><span>${bill.balance === null ? "&mdash;" : displayMoney(bill.balance)}</span></div></section>
     <section class="center footer"><div>For Orders: ${display(bill.business.ordersContact)}</div><div>Free Door Delivery</div><div>Thank You!!</div><div>Visit Again!!!</div>${qr}</section>
   </main></body></html>`;
 };
