@@ -4,7 +4,7 @@ import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import orderApi from '../../../api/orderApi';
 import NumberedPagination from '../../components/NumberedPagination';
 import { orderAmount, orderCustomer, orderStatus } from '../../utils/orderStatus';
-import { customerName, customerPhone, eligiblePaidOrders, isCancelled, isPaid, openBillPrint, prepareBillModel } from './BillPrint';
+import { customerName, customerPhone, eligiblePaidOrders, openBillPrint, prepareBillModel } from './BillPrint';
 
 const customerKey = (order) => order.user?._id || `${customerPhone(order)}|${customerName(order)}`;
 const money = (value) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 }).format(value || 0);
@@ -128,7 +128,7 @@ export default function AdminOrders() {
   }) : [], [orders, range, selected, statusFilter]);
   const generateBill = (order) => openBillPrint(prepareBillModel({
     orders: [order],
-    title: isPaid(order) && !isCancelled(order) ? 'CashBill / COPY BILL' : 'CashBill / COPY BILL - PAYMENT NOT COMPLETED',
+    title: 'CashBill / COPY BILL',
     kind: 'order',
   }));
 
