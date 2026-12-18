@@ -6,6 +6,7 @@ const PaymentAttempt = require('../models/PaymentAttempt');
 const mongoose = require('mongoose');
 const { ORDER_STATUSES } = require('../utils/orderStatus');
 const { sendOrderCompletionEmail, sendOrderConfirmationEmail } = require('../utils/orderCompletionEmail');
+const { ensureBillNumber, nextBillNumber } = require('../utils/billNumber');
 const validId = (id) => typeof id === 'string' && /^[a-f\d]{24}$/i.test(id);
 
 const paymentIdentifiers = (paymentResult) => {
@@ -72,6 +73,7 @@ exports.createOrder = async (req, res) => {
       payment: { method: paymentMethod || 'dummy', status: 'pending' },
       totalPrice,
       status: 'Pending',
+      billNumber: await nextBillNumber(),
     };
 
     // Razorpay-paid orders require a payment attempt that this server already
@@ -128,6 +130,7 @@ exports.createOrder = async (req, res) => {
 exports.getMyOrders = async (req, res) => {
   try {
     const orders = await Order.find({ user: req.user._id }).sort({ createdAt: -1 });
+    await Promise.all(orders.map(ensureBillNumber));
     res.json(orders);
   } catch (err) {
     console.error(err);
@@ -145,6 +148,7 @@ exports.getOrder = async (req, res) => {
     if (req.user.role !== 'admin' && order.user?._id?.toString() !== req.user._id.toString()) {
       return res.status(403).json({ message: 'Not authorized' });
     }
+    await ensureBillNumber(order);
     res.json(order);
   } catch (err) {
     console.error(err);
@@ -156,6 +160,7 @@ exports.getOrder = async (req, res) => {
 exports.getAllOrders = async (req, res) => {
   try {
     const orders = await Order.find().populate('user', 'firstName lastName email phone').sort({ createdAt: -1 });
+    await Promise.all(orders.map(ensureBillNumber));
     res.json(orders);
   } catch (err) {
     console.error(err);

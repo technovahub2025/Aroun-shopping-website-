@@ -11,6 +11,7 @@ const orderItemSchema = new mongoose.Schema({
 
 const orderSchema = new mongoose.Schema({
   razorpayOrderId: { type: String, unique: true, sparse: true },
+  billNumber: { type: String, unique: true, sparse: true, trim: true },
   user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
   items: [orderItemSchema],
   shipping: {
