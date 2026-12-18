@@ -6,6 +6,7 @@ import logoUrl from "../../assets/newlogo.png";
 
 const BUSINESS = {
   name: "Aroun Stores",
+  type: "Wholesale | Retail",
   address: "48, Main Road, Pudupet, Puducherry-605008",
   gstin: "34ACLFA4769R1ZJ",
   fssai: "13524001000202",
@@ -34,10 +35,7 @@ const itemDetails = (item, productRecord = null) => {
   const rate = number(snapshot?.sellingRate ?? snapshot?.rate ?? item?.price);
   const amount = rate === null ? null : rate * quantity;
   const mrp = number(snapshot?.mrp ?? product?.mrp);
-  const discountAmount = number(snapshot?.discountAmount);
-  const discount = discountAmount === null
-    ? number(snapshot?.discountPercent ?? snapshot?.discount ?? product?.discount)
-    : null;
+  const discount = number(snapshot?.discountPercent ?? snapshot?.discount ?? product?.discount);
   const taxableValue = number(snapshot?.taxableValue);
   const cgst = number(snapshot?.cgst);
   const sgst = number(snapshot?.sgst);
@@ -47,7 +45,7 @@ const itemDetails = (item, productRecord = null) => {
   return {
     name: item?.name || product?.title || product?.name || "Unnamed product",
     hsn: snapshot?.hsn || snapshot?.hsnCode || null,
-    mrp, discount, discountAmount, rate, quantity, amount, gstRate, taxableValue, cgst, sgst, gstAmount, savings,
+    mrp, discount, rate, quantity, amount, gstRate, taxableValue, cgst, sgst, gstAmount, savings,
     hasTaxSnapshot: Boolean(snapshot && (snapshot.gstRate !== undefined || snapshot.gstPercentage !== undefined || snapshot.cgst !== undefined || snapshot.sgst !== undefined || snapshot.taxableValue !== undefined)),
   };
 };
@@ -62,7 +60,11 @@ export const eligiblePaidOrders = (orders = []) => orders.filter(order => isPaid
 
 const paymentLabel = (order) => {
   const method = String(order?.payment?.method || "").toLowerCase();
-  return ["cash", "cod"].includes(method) ? "CASH" : "ONLINE";
+  if (method === "cod" || method === "cash") return "CASH";
+  if (method === "razorpay") return "RAZORPAY";
+  if (method === "upi") return "UPI";
+  if (method === "card") return "CARD";
+  return method ? method.toUpperCase() : "Not available";
 };
 const rowsFor = (orders = [], selectedItem, productRecords = {}) => (orders || []).flatMap(order => {
   const items = selectedItem ? [selectedItem] : (order.items || []);
@@ -105,6 +107,7 @@ export const billModel = ({ orders = [], selectedItem, title, kind, productRecor
     time: firstOrder.createdAt ? new Date(firstOrder.createdAt).toLocaleTimeString("en-IN") : null,
     counter: firstOrder.counter || firstOrder.counterName || null,
     payment: paymentLabel(firstOrder),
+    paymentStatus: firstOrder.payment?.status || null,
     amountReceived: number(firstOrder.payment?.amountReceived ?? firstOrder.amountReceived),
     balance: number(firstOrder.payment?.balance ?? firstOrder.balanceAmount),
     qrUrl: firstOrder.payment?.qrUrl || firstOrder.payment?.qrCode || null,
@@ -116,7 +119,7 @@ const needsProductLookup = (item) => {
   const snapshot = snapshotFor(item);
   const embeddedProduct = item?.product && typeof item.product === "object" ? item.product : null;
   return number(snapshot?.mrp) === null && number(embeddedProduct?.mrp) === null ||
-    number(snapshot?.discount ?? snapshot?.discountAmount ?? snapshot?.discountPercent) === null && number(embeddedProduct?.discount) === null;
+    number(snapshot?.discount ?? snapshot?.discountPercent) === null && number(embeddedProduct?.discount) === null;
 };
 
 export const prepareBillModel = async (options = {}) => {
@@ -160,46 +163,58 @@ export const renderBillHtml = (model = {}) => {
     <tr>
       <td class="product-cell"><b>${display(details.name)}</b><small>HSN: ${dash(details.hsn)} | GST: ${details.gstRate === null ? "&mdash;" : `${display(details.gstRate)}%`}</small></td>
       <td>${dashMoney(details.mrp)}</td>
-      <td>${details.discountAmount !== null ? displayMoney(details.discountAmount) : details.discount === null ? "&mdash;" : `${display(details.discount)}%`}</td>
+      <td>${details.discount === null ? "&mdash;" : `${display(details.discount)}%`}</td>
       <td>${dashMoney(details.rate)}</td>
       <td>${dash(details.quantity)}</td>
       <td>${dashMoney(details.amount)}</td>
     </tr>`).join("");
-  const gstRates = bill.rows.map(row => row.details.gstRate).filter(value => value !== null && value !== undefined);
-  const taxRows = `
-    <div class="tax-grid tax-head"><b>GST %</b><b>Taxable Value</b><b>SGST</b><b>CGST</b><b>Total Amt</b></div>
-    <div class="tax-grid tax-values"><span>${gstRates.length ? escapeHtml(gstRates.join(", ")) : "&mdash;"}</span><span>${bill.taxableKnown ? displayMoney(bill.taxable) : "&mdash;"}</span><span>${bill.sgstKnown ? displayMoney(bill.sgst) : "&mdash;"}</span><span>${bill.cgstKnown ? displayMoney(bill.cgst) : "&mdash;"}</span><b>${bill.gstKnown ? displayMoney(bill.gst) : "&mdash;"}</b></div>
-    `;
+  const taxGroups = new Map();
+  bill.rows.forEach(({ details }) => {
+    if (!details.hasTaxSnapshot) return;
+    const key = details.gstRate === null ? "unknown" : String(details.gstRate);
+    const current = taxGroups.get(key) || { rate: details.gstRate, rows: [] };
+    current.rows.push(details);
+    taxGroups.set(key, current);
+  });
+  const taxRows = taxGroups.size === 0 ? "<div class=\"tax-empty\">GST data not available for this order</div>" : `
+    <div class="tax-grid tax-head"><b>GST %</b><b>Taxable Value</b><b>SGST</b><b>CGST</b><b>Total Amount</b></div>
+    ${[...taxGroups.values()].map(group => {
+      const known = field => group.rows.every(row => row[field] !== null);
+      const total = group.rows.reduce((sum, row) => sum + (row.gstAmount || 0), 0);
+      return `<div class="tax-grid tax-values"><span>${group.rate === null ? "&mdash;" : `${display(group.rate)}%`}</span><span>${known("taxableValue") ? displayMoney(group.rows.reduce((sum, row) => sum + row.taxableValue, 0)) : "&mdash;"}</span><span>${known("sgst") ? displayMoney(group.rows.reduce((sum, row) => sum + row.sgst, 0)) : "&mdash;"}</span><span>${known("cgst") ? displayMoney(group.rows.reduce((sum, row) => sum + row.cgst, 0)) : "&mdash;"}</span><b>${known("gstAmount") ? displayMoney(total) : "&mdash;"}</b></div>`;
+    }).join("")}`;
   const qr = `<div class="qr-wrap"><div class="qr-label">SCAN TO PAY</div><img class="qr" src="${PAYMENT_QR_PATH}" alt="Aroun Stores UPI QR code"></div>`;
-  const title = bill.kind === "product" ? "CashBill / PRODUCT COPY" : "CashBill / COPY BILL";
+  const title = bill.kind === "product" ? "PRODUCT COPY" : `${bill.payment === "CASH" ? "CASH" : "PAYTM"} BILL${bill.paymentStatus && bill.paymentStatus !== "paid" ? " - PAYMENT NOT COMPLETED" : ""}`;
+  const roundOff = Math.round((Math.round(bill.total) - bill.total) * 100) / 100;
+  const netAmount = bill.total + roundOff;
 
   return `<!doctype html><html><head><meta charset="utf-8"><title>${display(title)}</title><style>
     @page { size: 80mm auto; margin: 0; }
     * { box-sizing: border-box; } body { margin: 0; background: #fff; color: #111; font-family: Arial, Helvetica, sans-serif; font-size: 10px; }
-    .receipt { width: 72mm; max-width: 100%; height: auto; min-height: 0; max-height: none; overflow: visible; margin: 0 auto; padding: 1.8mm 1.8mm 2.5mm; }
+    .receipt { width: 76mm; max-width: 100%; height: auto; min-height: 0; max-height: none; overflow: visible; margin: 0 auto; padding: 1.6mm 1.6mm 2.5mm; }
     .center { text-align: center; } .logo { display: block; width: 43mm; max-height: 17mm; object-fit: contain; margin: 0 auto .3mm; }
-    .store { font-size: 15px; font-weight: 800; letter-spacing: .35px; } .address { line-height: 1.18; font-size: 8.2px; }
-    .rule { border-top: 1px dashed #111; margin: 1.6mm 0; } .title { font-size: 12px; font-weight: 800; letter-spacing: .3px; }
-    .meta { display: grid; grid-template-columns: 1fr 1fr; gap: 1px 4mm; line-height: 1.24; font-size: 8.2px; } .meta-item { min-width: 0; display: flex; gap: 1mm; } .meta-label { flex: 0 0 auto; font-weight: 700; } .meta-value { min-width: 0; overflow-wrap: anywhere; }
-    table { width: 100%; border-collapse: collapse; margin-top: .8mm; table-layout: fixed; } th, td { padding: .8mm .3mm; border-bottom: 1px dotted #555; vertical-align: top; text-align: right; overflow-wrap: anywhere; }
-    th { border-top: 1px solid #111; border-bottom: 1px solid #111; font-size: 7.2px; white-space: nowrap; } th:first-child, td:first-child { width: 40%; text-align: left; } th:nth-child(2) { width: 12%; } th:nth-child(3) { width: 10%; } th:nth-child(4) { width: 15%; } th:nth-child(5) { width: 8%; } th:nth-child(6) { width: 15%; }
-    .product-cell { text-align: left; overflow-wrap: anywhere; } .product-cell b { font-size: 8.5px; } small { display: block; font-size: 6.8px; line-height: 1.12; font-weight: 400; overflow-wrap: anywhere; }
-    .summary, .tax, .payment { margin-top: 1.5mm; border-top: 1px solid #111; padding-top: 1mm; } .summary-row, .payment-row { display: flex; justify-content: space-between; gap: 3mm; line-height: 1.3; font-size: 8.2px; }
-    .summary-row span:last-child, .payment-row span:last-child { text-align: right; overflow-wrap: anywhere; } .grand { font-size: 10.8px; font-weight: 800; border-top: 1px solid #111; margin-top: .8mm; padding-top: .8mm; } .savings { border-bottom: 1px solid #111; padding: 1mm 0; font-weight: 700; }
-    .tax-grid { display: grid; grid-template-columns: 15% 27% 16% 16% 26%; gap: 0; text-align: right; align-items: baseline; } .tax-grid > * { min-width: 0; overflow-wrap: anywhere; } .tax-grid > :first-child { text-align: left; } .tax-head { margin-top: 1mm; padding-bottom: .6mm; border-bottom: 1px solid #111; font-size: 6.8px; } .tax-values { padding-top: .7mm; font-size: 7.4px; } .tax-note { margin-top: 1mm; font-size: 6.8px; color: #333; }
+    .store { font-size: 15px; font-weight: 800; letter-spacing: .35px; } .type { font-size: 8px; font-weight: 700; } .address { line-height: 1.18; font-size: 8px; }
+    .rule { border-top: 1px dashed #111; margin: 1.35mm 0; } .title { font-size: 11px; font-weight: 800; letter-spacing: .3px; }
+    .meta { display: grid; grid-template-columns: 1fr 1fr; gap: 1px 3mm; line-height: 1.24; font-size: 7.8px; } .meta-item { min-width: 0; display: flex; gap: .8mm; } .meta-label { flex: 0 0 auto; font-weight: 700; } .meta-value { min-width: 0; overflow-wrap: anywhere; }
+    table { width: 100%; border-collapse: collapse; margin-top: .8mm; table-layout: fixed; } th, td { padding: .75mm .25mm; border-bottom: 1px dotted #555; vertical-align: top; text-align: right; overflow-wrap: anywhere; }
+    th { border-top: 1px solid #111; border-bottom: 1px solid #111; font-size: 6.7px; white-space: nowrap; } th:first-child, td:first-child { width: 39%; text-align: left; } th:nth-child(2) { width: 12%; } th:nth-child(3) { width: 10%; } th:nth-child(4) { width: 15%; } th:nth-child(5) { width: 8%; } th:nth-child(6) { width: 16%; }
+    .product-cell { text-align: left; overflow-wrap: anywhere; } .product-cell b { font-size: 8px; } small { display: block; font-size: 6.4px; line-height: 1.12; font-weight: 400; overflow-wrap: anywhere; }
+    .summary, .tax, .payment { margin-top: 1.4mm; border-top: 1px solid #111; padding-top: .9mm; } .summary-row, .payment-row { display: flex; justify-content: space-between; gap: 3mm; line-height: 1.3; font-size: 8px; }
+    .summary-row span:last-child, .payment-row span:last-child { text-align: right; overflow-wrap: anywhere; } .grand { font-size: 8px; border-top: 1px dotted #555; margin-top: .7mm; padding-top: .7mm; } .net { font-size: 11px; font-weight: 800; border-top: 1px solid #111; margin-top: .7mm; padding-top: .8mm; } .savings { border-bottom: 1px solid #111; padding: 1mm 0; font-weight: 700; }
+    .tax-grid { display: grid; grid-template-columns: 14% 28% 16% 16% 26%; gap: 0; text-align: right; align-items: baseline; } .tax-grid > * { min-width: 0; overflow-wrap: anywhere; } .tax-grid > :first-child { text-align: left; } .tax-head { margin-top: 1mm; padding-bottom: .6mm; border-bottom: 1px solid #111; font-size: 6.3px; } .tax-values { padding-top: .7mm; font-size: 7px; } .tax-empty { margin-top: 1mm; font-size: 7px; }
     .qr-wrap { width: 26mm; margin: 0; text-align: center; break-inside: avoid; page-break-inside: avoid; } .qr-label { font-size: 7px; font-weight: 700; margin-top: .5mm; } .qr { width: 24mm; height: 24mm; max-width: 100%; object-fit: contain; display: block; margin: 0 auto; image-rendering: pixelated; }
     .footer { display: grid; grid-template-columns: minmax(0, 1fr) 26mm; align-items: end; column-gap: 2mm; text-align: left; line-height: 1.3; margin-top: 1.5mm; font-size: 8px; } .footer-copy { align-self: center; } .footer .qr-wrap { justify-self: end; }
     tr, .summary, .tax, .payment, .footer { break-inside: avoid; page-break-inside: avoid; }
     @media screen { body { background: #f3f4f6; } .receipt { background: #fff; box-shadow: 0 0 10px #0002; } }
     @media print { body { width: 80mm; height: auto; min-height: 0; max-height: none; margin: 0; overflow: visible; print-color-adjust: exact; -webkit-print-color-adjust: exact; } .receipt { box-shadow: none; } }
   </style></head><body><main class="receipt">
-    <header class="center"><img class="logo" src="${escapeHtml(logoUrl)}" alt="Aroun Stores logo"><div class="store">${display(bill.business.name)}</div><div class="address">${display(bill.business.address)}<br>GSTIN: ${display(bill.business.gstin)}<br>FSSAI: ${display(bill.business.fssai)}<br>Contact: ${display(bill.business.contact)}</div><div class="rule"></div><div class="title">${display(title)}</div></header>
+    <header class="center"><img class="logo" src="${escapeHtml(logoUrl)}" alt="Aroun Stores logo"><div class="store">${display(bill.business.name)}</div><div class="type">${display(bill.business.type)}</div><div class="address">${display(bill.business.address)}<br>GSTIN: ${display(bill.business.gstin)}<br>FSSAI: ${display(bill.business.fssai)}<br>Contact: ${display(bill.business.contact)}</div><div class="rule"></div><div class="title">${display(title)}</div></header>
     <section class="meta"><div class="meta-item"><span class="meta-label">NAME:</span><span class="meta-value">${display(bill.customer)}</span></div><div class="meta-item"><span class="meta-label">CODE:</span><span class="meta-value">${display(bill.customerCode)}</span></div><div class="meta-item"><span class="meta-label">MOBILE:</span><span class="meta-value">${display(bill.phone)}</span></div><div class="meta-item"><span class="meta-label">POINTS:</span><span class="meta-value">${display(bill.points)}</span></div><div class="meta-item"><span class="meta-label">BILL NO:</span><span class="meta-value">${display(bill.billReference)}</span></div><div class="meta-item"><span class="meta-label">DATE:</span><span class="meta-value">${display(bill.date)}</span></div><div class="meta-item"><span class="meta-label">COUNTER:</span><span class="meta-value">${display(bill.counter)}</span></div><div class="meta-item"><span class="meta-label">TIME:</span><span class="meta-value">${display(bill.time)}</span></div></section>
     <table><thead><tr><th>Product</th><th>MRP</th><th>Disc.</th><th>Rate</th><th>Qty</th><th>Amount</th></tr></thead><tbody>${rows || '<tr><td colspan="6">No product data available</td></tr>'}</tbody></table>
-    <section class="summary"><div class="summary-row"><span>Items</span><span>${display(bill.rows.length)}</span></div><div class="summary-row"><span>Total Quantity</span><span>${display(bill.items)}</span></div><div class="summary-row grand"><span>Total</span><span>${displayMoney(bill.total)}</span></div><div class="summary-row"><b>Net Amount</b><b>${displayMoney(bill.total)}</b></div></section>
+    <section class="summary"><div class="summary-row"><span>Items</span><span>${display(bill.rows.length)}</span></div><div class="summary-row"><span>Total Quantity</span><span>${display(bill.items)}</span></div><div class="summary-row grand"><span>Total</span><span>${displayMoney(bill.total)}</span></div><div class="summary-row grand"><span>Round Off</span><span>${displayMoney(roundOff)}</span></div><div class="summary-row net"><b>NET AMOUNT</b><b>${displayMoney(netAmount)}</b></div></section>
     <section class="tax"><div class="center"><b>GST BREAKDOWN</b></div>${taxRows}</section>
     <div class="summary-row savings"><span>Today's Savings</span><span>${bill.savingsKnown ? displayMoney(bill.savings) : "&mdash;"}</span></div>
-    <section class="payment"><div><b>Payment Method</b></div><div class="payment-row"><span>Method</span><span>${display(bill.payment)}</span></div><div class="payment-row"><span>Amount Received</span><span>${bill.amountReceived === null ? "&mdash;" : displayMoney(bill.amountReceived)}</span></div><div class="payment-row"><span>Balance Amount</span><span>${bill.balance === null ? "&mdash;" : displayMoney(bill.balance)}</span></div></section>
+    <section class="payment"><div><b>Payment Details</b></div><div class="payment-row"><span>Method</span><span>${display(bill.payment)}</span></div><div class="payment-row"><span>Amount</span><span>${bill.amountReceived === null ? displayMoney(netAmount) : displayMoney(bill.amountReceived)}</span></div>${bill.balance === null ? "" : `<div class="payment-row"><span>Balance Amount</span><span>${displayMoney(bill.balance)}</span></div>`}</section>
     <section class="footer"><div class="footer-copy"><div>For Orders: ${display(bill.business.ordersContact)}</div><div>Free Door Delivery *</div><div>Thank You!!</div><div>Visit Again!!!</div></div>${qr}</section>
   </main></body></html>`;
 };
