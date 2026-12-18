@@ -246,7 +246,9 @@ const waitForLayout = (popup) => new Promise(resolve => {
 });
 
 export const openBillPrint = (modelOrPromise) => {
-  const popup = window.open("", "_blank", "popup,width=420,height=900");
+  // Give the 108mm receipt enough screen viewport room for an honest 100% preview.
+  // This affects only the preview window, not print dimensions or scale.
+  const popup = window.open("", "_blank", "popup,width=520,height=900");
   if (!popup) {
     window.alert("The bill preview was blocked. Please allow pop-ups for this site and try again.");
     return false;
